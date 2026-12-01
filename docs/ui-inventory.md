@@ -1,277 +1,277 @@
-# Inventaire de l'UI CamTool 2
+# CamTool 2 UI inventory
 
-> **À quoi sert ce document.** `CLAUDE.md` pose la règle « ISO fonctionnel » :
-> la nouvelle UI doit couvrir **100 %** de ce qui suit, et tout élément absent de
-> la maquette ATR est un **oubli** à réintégrer, pas une simplification. Sans cet
-> inventaire, cette règle n'est pas vérifiable.
+> **What this document is for.** `docs/project-notes.md` sets the "functional ISO" rule:
+> the new UI must cover **100 %** of what follows, and anything missing from the
+> ATR mockup is an **omission** to be reinstated, not a simplification. Without
+> this inventory, that rule cannot be checked.
 >
-> Il décrit **CamTool 2 tel qu'il est**, pas ce qu'il devrait être.
+> It describes **CamTool 2 as it is**, not what it should be.
 
-## Comment il a été établi
+## How it was put together
 
-Lecture de `CamTool_2.py` (2604 lignes), `ui/*.py`, `classes/hotkey.py`,
-`classes/MouseLook.py`, **plus cinq captures d'écran des cinq onglets fournies
-par Théo** (version 2.2.0). Les éléments et leurs gestionnaires de clic ont été
-extraits mécaniquement : la liste est exhaustive. Les libellés, unités et
-couleurs viennent des captures et sont recoupés avec le code.
+Reading `CamTool_2.py` (2604 lines), `ui/*.py`, `classes/hotkey.py`,
+`classes/MouseLook.py`, **plus five screenshots of the five tabs provided
+by Théo** (version 2.2.0). The elements and their click handlers were
+extracted mechanically: the list is exhaustive. Labels, units and
+colours come from the screenshots and are cross-checked against the code.
 
-Ce qui reste incertain est marqué **⚠️**.
+What remains uncertain is marked **⚠️**.
 
 ---
 
-## 1. Lecture d'écran — le code couleur
+## 1. Reading the screen — the colour code
 
-**C'est la clé de toute l'interface, et elle tient en une règle.** Il n'existe que
-deux couleurs de fond (`ui/button.py`) :
+**It is the key to the whole interface, and it comes down to one rule.** There are only
+two background colours (`ui/button.py`):
 
-| Couleur | Signifie | Valeur affichée |
+| Colour | Means | Displayed value |
 |---|---|---|
-| **Rouge** `(0.75, 0.1, 0.1)` | le paramètre **est keyframé** au keyframe courant | celle du **keyframe** |
-| **Gris** `(0.5, 0.5, 0.5)` | il **n'est pas keyframé** | la valeur **vivante** de la caméra |
+| **Red** `(0.75, 0.1, 0.1)` | the parameter **is keyframed** on the current keyframe | the **keyframe's** value |
+| **Grey** `(0.5, 0.5, 0.5)` | it **is not keyframed** | the camera's **live** value |
 
-Vérifié dans le code (`CamTool_2.py` ~1114-1160) : si
-`interpolation[param] == None`, on retombe sur la valeur caméra et on passe en
-gris ; sinon rouge.
+Verified in the code (`CamTool_2.py` ~1114-1160): if
+`interpolation[param] == None`, it falls back to the camera value and turns
+grey; otherwise red.
 
-**Conséquence pour la refonte** : la règle UX « rendre visible l'état
-keyframé/non keyframé » de `CLAUDE.md` est **déjà satisfaite** par ce fond rouge.
-Il ne s'agit pas d'inventer un indicateur, mais de ne pas perdre celui-ci.
+**Consequence for the redesign**: the UX rule "make the keyframed/non-keyframed state
+visible" from `docs/project-notes.md` is **already satisfied** by this red background.
+It is not a matter of inventing an indicator, but of not losing this one.
 
-⚠️ **Piège de lecture des captures** : les boutons sont **semi-transparents** et
-le replay transparaît derrière. Un paramètre gris posé sur une carrosserie jaune
-paraît olive (`Heading`, `Specific cam` sur les captures). Il n'y a pas de
-troisième état. **C'est un défaut de lisibilité à corriger dans la refonte.**
+⚠️ **Screenshot reading trap**: the buttons are **semi-transparent** and
+the replay shows through behind them. A grey parameter sitting on a yellow bodywork
+looks olive (`Heading`, `Specific cam` in the screenshots). There is no
+third state. **This is a legibility defect to fix in the redesign.**
 
-Un état désactivé existe en plus : `disable()` ne change que l'opacité du texte
-(alpha 0.5), pas le fond — voir `Focus point` grisé quand `Autofocus` est à True.
+A disabled state exists as well: `disable()` only changes the text's opacity
+(alpha 0.5), not the background — see `Focus point` greyed out when `Autofocus` is True.
 
-### Unités
+### Units
 
-Les valeurs sont **affichées en unités réelles**, alors qu'elles sont **stockées
-normalisées** (voir `docs/legacy.md`) :
+Values are **displayed in real units**, while they are **stored
+normalised** (see `docs/legacy.md`):
 
-| Affiché | Stocké |
+| Displayed | Stored |
 |---|---|
-| mètres (`157.06 m`) | position piste 0..1 × longueur du circuit |
-| degrés (`8.70°`) | radians, et pour le FOV la forme convertie `1/(fov+15)` |
-| pourcents (`100%`) | 0..1 |
-| frames (mode temps) | millisecondes / taux de rafraîchissement |
+| metres (`157.06 m`) | track position 0..1 × circuit length |
+| degrees (`8.70°`) | radians, and for FOV the converted form `1/(fov+15)` |
+| percent (`100%`) | 0..1 |
+| frames (time mode) | milliseconds / refresh rate |
 
-La conversion est faite à l'affichage (`set_text(valeur, …, "m"/"degrees")`).
+The conversion is done at display time (`set_text(value, …, "m"/"degrees")`).
 
 ---
 
-## 2. En-tête
+## 2. Header
 
 ```
 [📹] ◆ CamTool v2.2.0 (1448 m)            [📍] [⏱] [⏻]
 ```
 
-| Élément | Comportement |
+| Element | Behaviour |
 |---|---|
-| 📹 icône caméra | **Activate Free Camera** (libellé confirmé par l'infobulle) |
-| ◆ losange orange | **Pas un widget CamTool** — voir ci-dessous |
-| `CamTool v2.2.0` | Titre et version |
-| `(1448 m)` | **Position courante de la voiture**, en mètres. En mode temps : secondes. Vide si indisponible. ⚠️ Ce n'est *pas* la longueur du circuit. |
-| 📍 épingle | Mode **position** (`pos.png` / `pos_active.png`) |
-| ⏱ chronomètre | Mode **temps** (`time.png` / `time_active.png`) |
-| ⏻ power | **Activer / désactiver** CamTool (`on.png` / `off.png`). Aussi **F10**. |
+| 📹 camera icon | **Activate Free Camera** (label confirmed by the tooltip) |
+| ◆ orange diamond | **Not a CamTool widget** — see below |
+| `CamTool v2.2.0` | Title and version |
+| `(1448 m)` | **Current car position**, in metres. In time mode: seconds. Empty if unavailable. ⚠️ This is *not* the circuit length. |
+| 📍 pin | **position** mode (`pos.png` / `pos_active.png`) |
+| ⏱ stopwatch | **time** mode (`time.png` / `time_active.png`) |
+| ⏻ power | **Enable / disable** CamTool (`on.png` / `off.png`). Also **F10**. |
 
-### Le losange orange n'appartient pas à CamTool
+### The orange diamond does not belong to CamTool
 
-`__create_header` construit exactement six éléments : `free_camera`, `title`,
-`the_x`, `activate`, `mode-pos`, `mode-time`. Aucun losange, et aucun autre
-endroit du code ne dessine dans l'en-tête. L'icône de l'app
-(`content/gui/icons/CamTool_2_ON.png`) est une caméra rouge, pas un losange.
+`__create_header` builds exactly six elements: `free_camera`, `title`,
+`the_x`, `activate`, `mode-pos`, `mode-time`. No diamond, and no other
+place in the code draws in the header. The app's icon
+(`content/gui/icons/CamTool_2_ON.png`) is a red camera, not a diamond.
 
-C'est donc un élément du **cadre de fenêtre d'Assetto Corsa**, pas de
-l'application. Rien à reproduire dans la refonte.
+It is therefore an element of the **Assetto Corsa window frame**, not of
+the application. Nothing to reproduce in the redesign.
 
-### Barre de position
+### Position bar
 
 ```
 [«] [‹]        157.06 m        [›] [»]
 ```
 
-Suit le même code couleur que le reste :
+Follows the same colour code as the rest:
 
-- **Rouge** → un keyframe existe ici ; la valeur est celle **du keyframe**
-- **Gris** → aucun keyframe ; la valeur est la position **vivante de la voiture**
+- **Red** → a keyframe exists here; the value is the **keyframe's**
+- **Grey** → no keyframe; the value is the car's **live position**
 
-Affichée en **mètres** en mode position, en **frames** en mode temps.
+Displayed in **metres** in position mode, in **frames** in time mode.
 
-Quatre boutons de navigation entre **keyframes** : `«` et `»` (grand pas, images
-`prev+.png` / `next+.png`), `‹` et `›` (petit pas). Deux amplitudes de chaque
-côté, dans les deux modes.
+Four navigation buttons between **keyframes**: `«` and `»` (large step, images
+`prev+.png` / `next+.png`), `‹` and `›` (small step). Two amplitudes on each
+side, in both modes.
 
-**Attention au code mort** : `keyframes__pos_mmm` et `_ppp` (une troisième
-amplitude) sont définis mais **branchés à aucun bouton**. De même, les boutons de
-replay de l'en-tête (`header_replay_mm`, `header_jump_to_keyframe`…) sont
-**entièrement en commentaire** (`CamTool_2.py` ~262-265) : ils n'existent pas dans
-l'application. Un `grep` naïf les fait apparaître — ils ne sont pas à réintégrer.
+**Watch out for dead code**: `keyframes__pos_mmm` and `_ppp` (a third
+amplitude) are defined but **wired to no button**. Likewise, the header's
+replay buttons (`header_replay_mm`, `header_jump_to_keyframe`…) are
+**entirely commented out** (`CamTool_2.py` ~262-265): they do not exist in
+the application. A naive `grep` makes them show up — they are not to be reinstated.
 
 ---
 
-## 3. Panneaux latéraux
+## 3. Side panels
 
-Deux colonnes numérotées à gauche, côte à côte :
+Two numbered columns on the left, side by side:
 
-| Colonne | Contenu |
+| Column | Content |
 |---|---|
-| **1re** | Les **caméras**, numérotées 1..N, avec `-` en tête et `+` en pied |
-| **2e** | Les **keyframes** de la caméra sélectionnée, mêmes commandes |
+| **1st** | The **cameras**, numbered 1..N, with `-` at the top and `+` at the bottom |
+| **2nd** | The **keyframes** of the selected camera, same controls |
 
-La sélection courante est en **rouge**, cohérente avec le code couleur général
-(`highlight(True)` sur l'élément actif).
+The current selection is in **red**, consistent with the general colour code
+(`highlight(True)` on the active element).
 
-Sur les captures : 11 caméras, et 2 keyframes pour la caméra 1. `-` supprime,
-`+` ajoute.
+In the screenshots: 11 cameras, and 2 keyframes for camera 1. `-` deletes,
+`+` adds.
 
 ---
 
-## 4. Onglets
+## 4. Tabs
 
-Cinq onglets exclusifs, empilés verticalement : **Camera** · **Transform** ·
+Five mutually exclusive tabs, stacked vertically: **Camera** · **Transform** ·
 **Tracking** · **Spline** · **Settings**.
 
-La maquette ATR les supprime au profit d'une vue unique — c'est le cœur de la
-refonte. Elle ne couvre que les trois premiers (Camera → violet, Transform →
-vert, Tracking → orange). **Spline et Settings n'y figurent pas : ce sont des
-oublis à réintégrer**, pas des suppressions.
+The ATR mockup removes them in favour of a single view — that is the heart of the
+redesign. It only covers the first three (Camera → violet, Transform →
+green, Tracking → orange). **Spline and Settings do not appear there: they are
+omissions to be reinstated**, not removals.
 
-### Onglet Camera
+### Camera tab
 
 **Activation**
 
-| Libellé | Valeur exemple | Type | Pas |
+| Label | Example value | Type | Step |
 |---|---|---|---|
-| `Camera in:` | `149.98 m` | **saisie clavier** | — |
-| `Pit only:` | `True` | bascule | — |
+| `Camera in:` | `149.98 m` | **keyboard input** | — |
+| `Pit only:` | `True` | toggle | — |
 
-`Camera in` est le **seul champ à saisie clavier directe** de toute l'UI. C'est le
-précédent à reprendre pour la saisie rapide voulue par ATR.
+`Camera in` is the **only field with direct keyboard input** in the whole UI. It is the
+precedent to follow for the quick entry ATR wants.
 
 **Camera**
 
-| Libellé | Valeur exemple | Pas (non keyframé) | Pas (keyframé) | Borné |
+| Label | Example value | Step (not keyframed) | Step (keyframed) | Bounded |
 |---|---|---|---|---|
 | `Focus point:` | `500.00 m` | **× 0.9 / × 1.1** | ± 0.5 m | ≥ 0 |
-| `Autofocus:` | `True` | bascule | — | — |
+| `Autofocus:` | `True` | toggle | — | — |
 | `FOV:` | `8.70°` | ± 5° | ± 0.5° | ≥ 0 |
-| `Specific cam:` | `Camtool` | −1 → 13, cyclique | — | — |
+| `Specific cam:` | `Camtool` | −1 → 13, cyclic | — | — |
 
-`Focus point` est **grisé quand `Autofocus` est à True** — une dépendance entre
-champs à conserver. C'est la **seule** de toute l'application : `disable()`
-n'est appelé qu'une fois dans les 2600 lignes de `CamTool_2.py`.
+`Focus point` is **greyed out when `Autofocus` is True** — a dependency between
+fields to preserve. It is the **only** one in the whole application: `disable()`
+is called only once in the 2600 lines of `CamTool_2.py`.
 
-#### Ces deux-là ne suivent pas la règle générale
+#### Those two do not follow the general rule
 
-`Focus point` et `FOV` ne passent pas par `set_data` mais par des branches
-écrites à la main dans `on_click__camera`. Trois conséquences, toutes à
-trancher avant de les reproduire :
+`Focus point` and `FOV` do not go through `set_data` but through branches
+written by hand in `on_click__camera`. Three consequences, all to be
+decided before reproducing them:
 
-- **Le pas du focus est multiplicatif** hors keyframe : `max(0, f − f × 0.1)`
-  et `f + f × 0.1`. Donc **un focus à 0 y reste pour toujours** — les flèches
-  ne peuvent plus le faire remonter. Piège réel.
-- **Ni Ctrl ni Shift n'agissent** sur ces deux champs : les modificateurs
-  ÷ 4 / × 4 sont lus dans `set_data` et `set_camera_data`, pas ici.
-- **Le facteur de réglage fin n'est pas le même** : ailleurs c'est le pas
-  divisé par 5 ou par 10 (voir §8) ; ici c'est un second pas écrit en dur.
+- **The focus step is multiplicative** outside a keyframe: `max(0, f − f × 0.1)`
+  and `f + f × 0.1`. So **a focus at 0 stays there forever** — the arrows
+  can no longer bring it back up. A real trap.
+- **Neither Ctrl nor Shift has any effect** on these two fields: the ÷ 4 / × 4
+  modifiers are read in `set_data` and `set_camera_data`, not here.
+- **The fine-setting factor is not the same**: elsewhere it is the step
+  divided by 5 or by 10 (see §8); here it is a second step hard-coded.
 
-Sur `FOV` keyframé, la valeur est décodée en degrés, modifiée de ± 0.5, puis
-ré-encodée. Descendre à 0 par ce chemin stocke la sentinelle `0.00001` de
-`convert_fov_2_focal_length`, qui se relit en `0.00001` et non en `0` — la
-seule façon connue d'atteindre cette asymétrie depuis l'UI.
+On a keyframed `FOV`, the value is decoded into degrees, changed by ± 0.5, then
+re-encoded. Going down to 0 this way stores the `0.00001` sentinel of
+`convert_fov_2_focal_length`, which reads back as `0.00001` and not `0` — the
+only known way to reach this asymmetry from the UI.
 
-`Specific cam` parcourt **−1 à 13** en boucle, `−1` étant `Camtool`. Les
-valeurs 0 à 13 désignent une caméra d'Assetto Corsa à laquelle CamTool 2 passe
-la main sans rien interpoler ; onze caméras de référence sont dans ce cas.
+`Specific cam` cycles through **−1 to 13**, with `−1` being `Camtool`. The
+values 0 to 13 designate an Assetto Corsa camera to which CamTool 2 hands
+over without interpolating anything; eleven reference cameras are in this case.
 
 **Shake**
 
-| Libellé | Valeur exemple | Pas | Borné |
+| Label | Example value | Step | Bounded |
 |---|---|---|---|
-| `Camera:` | `0%` | 0.1 | non |
-| `Tracking:` | `0%` | 0.1 | non |
+| `Camera:` | `0%` | 0.1 | no |
+| `Tracking:` | `0%` | 0.1 | no |
 
-Ce sont `camera_shake_strength` et `camera_offset_shake_strength`. Rappel de
-`docs/legacy.md` : **seul le premier est interpolé**, le second est lu au niveau
-caméra — c'est l'élément concret de l'issue **#25**.
+These are `camera_shake_strength` and `camera_offset_shake_strength`. Recall from
+`docs/legacy.md`: **only the first is interpolated**, the second is read at the camera
+level — that is the concrete element of issue **#25**.
 
-### Onglet Transform
+### Transform tab
 
 **Location**
 
-| Libellé | Valeur exemple | Pas | Borné | Reset |
+| Label | Example value | Step | Bounded | Reset |
 |---|---|---|---|---|
-| `X:` | `-173.31 m` | 0.5 | non | — |
-| `Y:` | `448.16 m` | 0.5 | non | — |
-| `Z:` | `33.40 m` | 0.5 | non | — |
-| `Strength:` | `100%` | 0.25 | oui | — |
+| `X:` | `-173.31 m` | 0.5 | no | — |
+| `Y:` | `448.16 m` | 0.5 | no | — |
+| `Z:` | `33.40 m` | 0.5 | no | — |
+| `Strength:` | `100%` | 0.25 | yes | — |
 
 **Rotation**
 
-| Libellé | Valeur exemple | Pas | Borné | Reset |
+| Label | Example value | Step | Bounded | Reset |
 |---|---|---|---|---|
-| `Pitch:` | `0.76°` | 2.5° | non | **⟲** |
-| `Roll:` | `-0.00°` | 2.5° | non | **⟲** |
-| `Heading:` | `175.45°` | 2.5° | non | — |
-| `Strength*:` | `100%` | 0.25 | oui | — |
+| `Pitch:` | `0.76°` | 2.5° | no | **⟲** |
+| `Roll:` | `-0.00°` | 2.5° | no | **⟲** |
+| `Heading:` | `175.45°` | 2.5° | no | — |
+| `Strength*:` | `100%` | 0.25 | yes | — |
 
-Une note de bas de panneau : **`*except roll`**. La force de rotation s'applique
-donc au pitch et au heading mais **pas au roll**. C'est
-`lbl_rot_strength_exception`, dont je cherchais le sens.
+A note at the bottom of the panel: **`*except roll`**. The rotation strength therefore applies
+to pitch and heading but **not to roll**. That is
+`lbl_rot_strength_exception`, whose meaning I was looking for.
 
-`Pitch` et `Roll` ont un bouton reset, **pas `Heading`** — et ce sont les seuls
-de toute l'UI avec `Spline:` dans l'onglet Spline.
+`Pitch` and `Roll` have a reset button, **`Heading` does not** — and these are the only
+ones in the whole UI with `Spline:` in the Spline tab.
 
-Le reset remet la valeur à **0**, en respectant les deux niveaux : sur le
-keyframe s'il est keyframé, sur la caméra vivante sinon.
+The reset sets the value back to **0**, respecting both levels: on the
+keyframe if it is keyframed, on the live camera otherwise.
 
-L'absence de reset sur le cap est probablement **délibérée** : pitch 0 (horizon)
-et roll 0 (droit) sont des repères utiles, alors qu'un cap 0 pointerait vers un
-axe arbitraire du monde. *(Inférence, pas une certitude.)*
+The lack of a reset on heading is probably **deliberate**: pitch 0 (horizon)
+and roll 0 (upright) are useful references, whereas a heading of 0 would point to an
+arbitrary world axis. *(Inference, not a certainty.)*
 
-### Onglet Tracking
+### Tracking tab
 
 **Tracking**
 
-| Libellé | Valeur exemple | Pas | Borné |
+| Label | Example value | Step | Bounded |
 |---|---|---|---|
 | `Active car:` | `Player` | — | — |
-| `Mix:` | `0%` | 0.25 | oui |
+| `Mix:` | `0%` | 0.25 | yes |
 | `Extra car:` | `Player` | — | — |
 
 **Offset**
 
-| Libellé | Valeur exemple | Pas | Borné |
+| Label | Example value | Step | Bounded |
 |---|---|---|---|
-| `Tracking:` | `-0.10` | 0.1 | non |
-| `Pitch:` | `0.00°` | 0.5° | non |
-| `Heading:` | `0.00°` | 1° | non |
+| `Tracking:` | `-0.10` | 0.1 | no |
+| `Pitch:` | `0.00°` | 0.5° | no |
+| `Heading:` | `0.00°` | 1° | no |
 
-`Tracking` est le seul paramètre affiché **sans unité**. C'est `tracking_offset`,
-qui dose l'anticipation : négatif = la caméra vise devant la voiture, positif =
-derrière (voir `docs/legacy.md`). La valeur `-0.10` est celle de **76 %** des
-caméras de référence.
+`Tracking` is the only parameter displayed **without a unit**. It is `tracking_offset`,
+which sets the amount of anticipation: negative = the camera aims ahead of the car, positive =
+behind (see `docs/legacy.md`). The value `-0.10` is the one used by **76 %** of the
+reference cameras.
 
 **Strength**
 
-| Libellé | Valeur exemple | Pas | Borné |
+| Label | Example value | Step | Bounded |
 |---|---|---|---|
-| `Pitch:` | `100%` | 0.25 | oui |
-| `Heading:` | `100%` | 0.25 | oui |
+| `Pitch:` | `100%` | 0.25 | yes |
+| `Heading:` | `100%` | 0.25 | yes |
 
-### Onglet Spline
+### Spline tab
 
-| Libellé | Valeur exemple | Pas | Borné | Reset |
+| Label | Example value | Step | Bounded | Reset |
 |---|---|---|---|---|
-| **`Record`** | bouton **tri-état** pleine largeur | — | — | — |
-| `Speed:` | `100%` | 0.05 | non | — |
+| **`Record`** | full-width **tri-state** button | — | — | — |
+| `Speed:` | `100%` | 0.05 | no | — |
 
-**Strength** — tous bornés à [0, 1], pas de 0.1
+**Strength** — all bounded to [0, 1], step 0.1
 
-| Libellé | Paramètre |
+| Label | Parameter |
 |---|---|
 | `Location XY:` | `spline_affect_loc_xy` |
 | `Location Z:` | `spline_affect_loc_z` |
@@ -281,92 +281,92 @@ caméras de référence.
 
 **Offset**
 
-| Libellé | Pas | Borné | Reset |
+| Label | Step | Bounded | Reset |
 |---|---|---|---|
-| `Pitch:` | 1° | non | — |
-| `Heading:` | 5° | non | — |
-| `Location X:` | 0.25 | non | — |
-| `Location Z:` | 0.25 | non | — |
-| `Spline:` | **5 m en mode position, 10 en mode temps** | non | **⟲** |
+| `Pitch:` | 1° | no | — |
+| `Heading:` | 5° | no | — |
+| `Location X:` | 0.25 | no | — |
+| `Location Z:` | 0.25 | no | — |
+| `Spline:` | **5 m in position mode, 10 in time mode** | no | **⟲** |
 
-Le pas de `Spline` est exprimé en **unités réelles puis converti** :
-`5 / ac.getTrackLength()` en mode position. Le pas ressenti est donc le même quel
-que soit le circuit — à reproduire.
+The `Spline` step is expressed in **real units then converted**:
+`5 / ac.getTrackLength()` in position mode. The perceived step is therefore the same whatever
+the circuit — to be reproduced.
 
-### L'enregistrement de trajectoire
+### The trajectory recording
 
-`Record` suit le même motif tri-état que les boutons de spline des Settings :
+`Record` follows the same tri-state pattern as the spline buttons in Settings:
 **Record → Stop → Remove → Record**.
 
-Pendant l'enregistrement (`Camera.record_spline`), à chaque échantillon sont
-capturés la position (3 axes), le pitch, le roll et le cap de la caméra, plus la
-position piste.
+During recording (`Camera.record_spline`), each sample captures the camera's
+position (3 axes), pitch, roll and heading, plus the
+track position.
 
-Trois détails qui comptent pour le portage :
+Three details that matter for the port:
 
-- **Cadence** : un échantillon par seconde de *temps de replay*
-  (`dt * replayTimeMultiplier`), pas de temps réel — la densité le long de la
-  piste ne dépend donc pas de la vitesse de lecture.
-  ⚠️ Les splines de référence sont plus denses que cette règle ne le laisse
-  attendre (31 points sur ~5 % d'un tour de Silverstone). À éclaircir.
-- **Bouclage de tour** : `if abs(x - prev) > abs(x + 1 - prev): x += 1`.
-  **C'est là que naissent les `the_x > 1`** observés dans les fichiers, et donc
-  ce qui justifie le déballage de `spline.queryPosition`.
-- **Le cap est déroulé à l'enregistrement** (`normalize_angle` contre
-  l'échantillon précédent), donc les valeurs stockées sont continues, sans saut à
-  ±π. C'est ce qui permet de les interpoler directement.
+- **Cadence**: one sample per second of *replay time*
+  (`dt * replayTimeMultiplier`), not real time — the density along the
+  track therefore does not depend on the playback speed.
+  ⚠️ The reference splines are denser than this rule would lead one to
+  expect (31 points over ~5 % of a Silverstone lap). To be clarified.
+- **Lap wrapping**: `if abs(x - prev) > abs(x + 1 - prev): x += 1`.
+  **That is where the `the_x > 1`** observed in the files are born, and therefore
+  what justifies the unrolling in `spline.queryPosition`.
+- **The heading is unwrapped at recording time** (`normalize_angle` against
+  the previous sample), so the stored values are continuous, without a jump at
+  ±π. That is what allows them to be interpolated directly.
 
-### Onglet Settings
+### Settings tab
 
-| Libellé | Type |
+| Label | Type |
 |---|---|
-| **`Save`** | bouton pleine largeur |
-| **`Load`** | bouton pleine largeur |
-| `Load on startup:` | bascule (`True`) |
-| `Enable hotkeys:` | bascule (`True`) |
-| `Track spline:` | bouton **tri-état** (voir ci-dessous) |
-| `Pit spline:` | bouton **tri-état** |
-| **`Reset`** | bouton pleine largeur |
+| **`Save`** | full-width button |
+| **`Load`** | full-width button |
+| `Load on startup:` | toggle (`True`) |
+| `Enable hotkeys:` | toggle (`True`) |
+| `Track spline:` | **tri-state** button (see below) |
+| `Pit spline:` | **tri-state** button |
+| **`Reset`** | full-width button |
 
-`Enable hotkeys` commande l'enregistrement des raccourcis Y/U/I/O/P
-(`classes/hotkey.py`). `Load on startup` correspond à `load_last_used_data` dans
+`Enable hotkeys` controls the registration of the Y/U/I/O/P shortcuts
+(`classes/hotkey.py`). `Load on startup` corresponds to `load_last_used_data` in
 `settings.json`.
 
-**Les boutons de spline sont tri-état** : un seul bouton dont le libellé annonce
-ce qu'il va faire.
+**The spline buttons are tri-state**: a single button whose label announces
+what it is going to do.
 
 ```
-  aucune spline  →  [Record]  → clic → enregistrement en cours → [Stop]
-  enregistrement →  [Stop]    → clic → arrêt → [Remove] (ou [Record] si vide)
-  spline existante → [Remove] → clic → suppression → [Record]
+  no spline      →  [Record]  → click → recording in progress → [Stop]
+  recording      →  [Stop]    → click → stop → [Remove] (or [Record] if empty)
+  existing spline → [Remove] → click → deletion → [Record]
 ```
 
-La capture montre `Remove` parce que Théo a déjà des splines de piste et de
-stand enregistrées. Ce sont les splines **de piste** (`track_spline`,
-`pit_spline`), distinctes des splines **par caméra** de l'onglet Spline.
+The screenshot shows `Remove` because Théo already has track and
+pit splines recorded. These are the **track** splines (`track_spline`,
+`pit_spline`), distinct from the **per-camera** splines of the Spline tab.
 
-### ⚠️ `Reset` est totalement destructif
+### ⚠️ `Reset` is completely destructive
 
-`data.reset()` remplace **les deux listes de caméras** (`pos` *et* `time`) par
-une unique caméra vide, **et** vide les splines de piste et de stand.
+`data.reset()` replaces **both camera lists** (`pos` *and* `time`) with
+a single empty camera, **and** empties the track and pit splines.
 
 ```python
 def reset(self):
     self.mode = {"pos": [Camera_Data(0)], "time": [Camera_Data(0)]}
-    self.pit_spline  = {…vide…}
-    self.track_spline = {…vide…}
+    self.pit_spline  = {…empty…}
+    self.track_spline = {…empty…}
 ```
 
-**Aucune confirmation n'est demandée**, et CamTool 2 n'a pas d'annulation. Un
-clic accidentel détruit tout le travail non sauvegardé. À reproduire **avec une
-confirmation**, et c'est un argument de plus pour la pile d'annulation prévue
-dans `CLAUDE.md`.
+**No confirmation is requested**, and CamTool 2 has no undo. An
+accidental click destroys all unsaved work. To reproduce **with a
+confirmation**, and it is one more argument for the undo stack planned
+in `docs/project-notes.md`.
 
 ---
 
-## 5. Chargement et sauvegarde
+## 5. Loading and saving
 
-Le formulaire s'ouvre **à droite du panneau principal** :
+The form opens **to the right of the main panel**:
 
 ```
 [ init          ]  [ Load ] [ Cancel ]
@@ -374,181 +374,181 @@ Le formulaire s'ouvre **à droite du panneau principal** :
   init                            [✕]
 ```
 
-| Élément | Comportement |
+| Element | Behaviour |
 |---|---|
-| champ texte | Nom du fichier |
-| `Load` | Charge (ou `Save` selon l'entrée) |
-| `Cancel` | Ferme le formulaire |
-| liste | Fichiers disponibles **pour la piste courante** |
-| `✕` | Supprime le fichier de la liste |
+| text field | File name |
+| `Load` | Loads (or `Save` depending on the entry) |
+| `Cancel` | Closes the form |
+| list | Files available **for the current track** |
+| `✕` | Deletes the file from the list |
 
-Les fichiers sont nommés `<piste>_<layout>-<nom>.json` et seuls ceux de la piste
-courante sont proposés (`files/data_files.py`).
+The files are named `<track>_<layout>-<name>.json` and only those of the current
+track are offered (`files/data_files.py`).
 
 ---
 
-## 6. Raccourcis clavier
+## 6. Keyboard shortcuts
 
-| Touche | Action |
+| Key | Action |
 |---|---|
-| **F10** | Activer CamTool |
-| **F1, F2, F3, F5, F6, F7** | Désactiver (les touches de caméra d'AC) |
-| **Y, U, I, O, P** | Charger les fichiers de données 1 à 5 |
+| **F10** | Enable CamTool |
+| **F1, F2, F3, F5, F6, F7** | Disable (AC's camera keys) |
+| **Y, U, I, O, P** | Load data files 1 to 5 |
 
-Y/U/I/O/P sont **conditionnels** : enregistrés seulement si `Enable hotkeys` est
-vrai, retirés sinon.
+Y/U/I/O/P are **conditional**: registered only if `Enable hotkeys` is
+true, removed otherwise.
 
 ---
 
-## 7. Souris et modificateurs
+## 7. Mouse and modifiers
 
-| Geste | Effet |
+| Gesture | Effect |
 |---|---|
-| Mouvement souris | Rotation de la caméra (mouse look) |
-| **Shift** maintenu | Zoom avant, progressif |
-| **Ctrl** maintenu | Zoom arrière, progressif |
-| **Bouton gauche maintenu** | **Pilote la rotation** |
-| Bouton gauche relâché | La caméra **continue sur son inertie** |
+| Mouse movement | Camera rotation (mouse look) |
+| **Shift** held | Zoom in, progressive |
+| **Ctrl** held | Zoom out, progressive |
+| **Left button held** | **Drives the rotation** |
+| Left button released | The camera **carries on with its inertia** |
 
-### Le lissage existe déjà, et ce n'est pas un lissage exponentiel
+### The smoothing already exists, and it is not exponential smoothing
 
-`MouseLook` conserve un tableau des **60 dernières positions de souris**
-(`__array_size = 60`, soit une seconde à 60 fps) et pilote la caméra avec leur
-**moyenne**. C'est de là que vient la douceur du geste.
+`MouseLook` keeps an array of the **last 60 mouse positions**
+(`__array_size = 60`, i.e. one second at 60 fps) and drives the camera with their
+**average**. That is where the smoothness of the gesture comes from.
 
-Le bouton gauche commande la mise à jour de ce tableau :
+The left button controls the updating of this array:
 
-- **maintenu** → le tableau se remplit, la caméra suit la souris
-- **relâché** → le tableau se fige, la moyenne reste, **la caméra continue sur
-  son élan** et s'arrête progressivement
+- **held** → the array fills up, the camera follows the mouse
+- **released** → the array freezes, the average remains, **the camera carries on with
+  its momentum** and stops gradually
 
-Cela corrige une réserve notée plus tôt dans `docs/etat.md` : le portage envoie
-le delta souris brut, et j'avais supposé qu'un lissage exponentiel suffirait.
-**Mieux vaut reproduire la moyenne glissante sur 60 échantillons**, qui est ce
-que les vidéastes ont dans les mains.
+This corrects a reservation noted earlier in `docs/etat.md`: the port sends
+the raw mouse delta, and I had assumed that exponential smoothing would be enough.
+**Better to reproduce the moving average over 60 samples**, which is what
+the videographers actually have in their hands.
 
-Le zoom a en plus sa propre inertie : `release_factor` suit une courbe sinus à
-l'enfoncement comme au relâchement — il ne s'arrête pas net.
+The zoom also has its own inertia: `release_factor` follows a sine curve
+on press as well as on release — it does not stop abruptly.
 
-### Dans les panneaux, les mêmes touches font autre chose
+### In the panels, the same keys do something else
 
-| Touche | Effet sur le pas |
+| Key | Effect on the step |
 |---|---|
 | **Ctrl** | ÷ 4 |
 | **Shift** | × 4 |
 
-⚠️ **Collision de sémantique** : Shift et Ctrl valent ×4 / ÷4 dans les panneaux,
-mais zoom avant / arrière en mouse look. `CLAUDE.md` impose de conserver les
-modificateurs — donc de conserver aussi cette ambiguïté, ou de la lever
-explicitement avec Théo.
+⚠️ **Semantic collision**: Shift and Ctrl mean ×4 / ÷4 in the panels,
+but zoom in / out in mouse look. `docs/project-notes.md` requires keeping the
+modifiers — therefore also keeping this ambiguity, or resolving it
+explicitly with Théo.
 
 ---
 
-## 8. Le modèle d'interaction — ce qui contraint la refonte
+## 8. The interaction model — what constrains the redesign
 
-Presque tout paramètre est un widget `Option` :
+Almost every parameter is an `Option` widget:
 
 ```
-[ Libellé ]  [ ◀ ]  [   valeur   ]  [ ⟲ ]  [ ▶ ]
-                                     ^ optionnel
+[ Label ]  [ ◀ ]  [   value   ]  [ ⟲ ]  [ ▶ ]
+                                   ^ optional
 ```
 
-### Le panneau édite le keyframe **sélectionné**, pas la position de lecture
+### The panel edits the **selected** keyframe, not the playback position
 
-Point capital, et facile à manquer : `CamTool2.data()` renvoie
-`keyframes[self.__active_kf]`. Les paramètres qu'on voit et qu'on modifie sont
-donc ceux du **keyframe sélectionné dans la colonne de droite** (§3), pas ceux
-de l'endroit où la voiture se trouve. Les deux se ressemblent quand on vient
-de poser le keyframe, et divergent dès qu'on navigue.
+A key point, and easy to miss: `CamTool2.data()` returns
+`keyframes[self.__active_kf]`. The parameters you see and modify are
+therefore those of the **keyframe selected in the right-hand column** (§3), not those
+of the place where the car is. The two look alike when you have just
+placed the keyframe, and diverge as soon as you navigate.
 
-Le code distingue de même la caméra **éditée** et la caméra **vivante** :
-`data("camera", slot_camera=True)` lit `self.__active_cam`, la sélection ;
-`slot_camera=False` lit `data.active_cam`, celle que la position de la voiture
-a rendue active. On édite une caméra pendant qu'une autre est à l'écran.
+The code likewise distinguishes the **edited** camera and the **live** camera:
+`data("camera", slot_camera=True)` reads `self.__active_cam`, the selection;
+`slot_camera=False` reads `data.active_cam`, the one the car's position
+has made active. You edit one camera while another is on screen.
 
-### Le clic sur la valeur bascule le keyframe
+### Clicking the value toggles the keyframe
 
-**Ce n'est pas un champ de saisie.** Cliquer sur la valeur centrale ajoute ou
-retire ce paramètre **du keyframe sélectionné** (`set_data`, action `toogle` —
-la faute de frappe est dans le code) :
+**It is not an input field.** Clicking the central value adds or
+removes that parameter **from the selected keyframe** (`set_data`, action `toogle` —
+the typo is in the code):
 
-| État | Effet du clic |
+| State | Effect of the click |
 |---|---|
-| keyframé (rouge) | valeur mise à `None` → **keyframe supprimé** |
-| non keyframé (gris) | **keyframe créé**, avec la valeur au niveau caméra *ou* la valeur vivante de la caméra selon le paramètre — voir le tableau plus bas |
+| keyframed (red) | value set to `None` → **keyframe removed** |
+| not keyframed (grey) | **keyframe created**, with the camera-level value *or* the camera's live value depending on the parameter — see the table below |
 
-C'est la contrainte que `CLAUDE.md` signale : le geste de saisie rapide voulu par
-ATR **ne peut pas être le clic**, déjà pris.
+This is the constraint `docs/project-notes.md` points out: the quick-entry gesture wanted by
+ATR **cannot be the click**, which is already taken.
 
-### Les flèches agissent sur deux niveaux
+### The arrows act on two levels
 
-| État | Cible de ◀ ▶ | Pas |
+| State | Target of ◀ ▶ | Step |
 |---|---|---|
-| **keyframé** | la valeur du **keyframe** | `pas / 5` (`set_data`) ou `pas / 10` (`set_camera_data`) |
-| **non keyframé** | la valeur au niveau **caméra** | `pas` entier |
+| **keyframed** | the **keyframe's** value | `step / 5` (`set_data`) or `step / 10` (`set_camera_data`) |
+| **not keyframed** | the **camera-level** value | full `step` |
 
-**Il y a deux diviseurs, pas un.** `set_data` divise par 5, `set_camera_data`
-— utilisé par tout l'onglet Spline — divise par 10. Deux chiffres différents
-dans deux fonctions qui font la même chose : la question « intentionnel ou
-accident ? » penche nettement du côté de l'accident. **À unifier dans la
-refonte, avec l'accord de Théo** : ça change la sensation de réglage sur des
-caméras existantes.
+**There are two divisors, not one.** `set_data` divides by 5, `set_camera_data`
+— used by the whole Spline tab — divides by 10. Two different numbers
+in two functions that do the same thing: the question "intentional or
+accident?" tips clearly towards accident. **To be unified in the
+redesign, with Théo's agreement**: it changes the feel of adjustment on existing
+cameras.
 
-Ctrl (÷ 4) et Shift (× 4) s'appliquent dans les deux fonctions, aux deux
-niveaux — mais **pas** à `Focus point` ni à `FOV`, qui ont leur propre code.
+Ctrl (÷ 4) and Shift (× 4) apply in both functions, at both
+levels — but **not** to `Focus point` or `FOV`, which have their own code.
 
-#### Le pas de chaque paramètre
+#### The step of each parameter
 
-Relevé exhaustif des appels. « Borné » signifie ramené dans 0..1.
+Exhaustive survey of the calls. "Bounded" means clamped into 0..1.
 
-| Paramètre | Pas | Borné | Valeur à la création du keyframe |
+| Parameter | Step | Bounded | Value when the keyframe is created |
 |---|---|---|---|
-| `loc_x` `loc_y` `loc_z` | 0.5 m | non | **position vivante de la caméra** |
-| `rot_x` `rot_y` `rot_z` | 2.5° | non | **orientation vivante de la caméra** |
-| `transform_rot_strength` | 0.25 | oui | niveau caméra |
-| `transform_loc_strength` | 0.25 | oui | niveau caméra |
-| `tracking_strength_pitch` | 0.25 | oui | niveau caméra |
-| `tracking_strength_heading` | 0.25 | oui | niveau caméra |
-| `tracking_offset` | 0.1 | non | niveau caméra |
-| `tracking_offset_pitch` | 0.5° | non | niveau caméra |
-| `tracking_offset_heading` | 1° | non | niveau caméra |
-| `tracking_mix` | 0.25 | oui | niveau caméra |
-| `camera_shake_strength` | 0.1 | non | niveau caméra |
-| `camera_offset_shake_strength` | 0.1 | non | niveau caméra |
-| `spline_speed` | 0.05 | non | niveau caméra |
-| `spline_affect_loc_xy` `_loc_z` | 0.1 | oui | niveau caméra |
-| `spline_affect_pitch` `_roll` `_heading` | 0.1 | oui | niveau caméra |
-| `spline_offset_pitch` | 1° | non | niveau caméra |
-| `spline_offset_heading` | 5° | non | niveau caméra |
-| `spline_offset_loc_x` `_loc_z` | 0.25 m | non | niveau caméra |
-| `camera_focus_point` | voir onglet Camera | ≥ 0 | **focus vivant de la caméra** |
-| `camera_fov` | voir onglet Camera | ≥ 0 | **FOV vivant de la caméra** |
+| `loc_x` `loc_y` `loc_z` | 0.5 m | no | **camera's live position** |
+| `rot_x` `rot_y` `rot_z` | 2.5° | no | **camera's live orientation** |
+| `transform_rot_strength` | 0.25 | yes | camera level |
+| `transform_loc_strength` | 0.25 | yes | camera level |
+| `tracking_strength_pitch` | 0.25 | yes | camera level |
+| `tracking_strength_heading` | 0.25 | yes | camera level |
+| `tracking_offset` | 0.1 | no | camera level |
+| `tracking_offset_pitch` | 0.5° | no | camera level |
+| `tracking_offset_heading` | 1° | no | camera level |
+| `tracking_mix` | 0.25 | yes | camera level |
+| `camera_shake_strength` | 0.1 | no | camera level |
+| `camera_offset_shake_strength` | 0.1 | no | camera level |
+| `spline_speed` | 0.05 | no | camera level |
+| `spline_affect_loc_xy` `_loc_z` | 0.1 | yes | camera level |
+| `spline_affect_pitch` `_roll` `_heading` | 0.1 | yes | camera level |
+| `spline_offset_pitch` | 1° | no | camera level |
+| `spline_offset_heading` | 5° | no | camera level |
+| `spline_offset_loc_x` `_loc_z` | 0.25 m | no | camera level |
+| `camera_focus_point` | see Camera tab | ≥ 0 | **camera's live focus** |
+| `camera_fov` | see Camera tab | ≥ 0 | **camera's live FOV** |
 
-⚠️ Créer un keyframe ne prend donc pas toujours « la valeur au niveau
-caméra ». Pour la position, la rotation, le focus et le FOV, il prend **la
-valeur vivante de la caméra** lue à l'instant du clic (`ctt.get_position`, `get_pitch`, `get_roll`,
-`get_heading`, `get_focus_point`, `get_fov`). C'est ce qui rend le geste
-utile : on place la caméra, puis on clique pour la figer.
+⚠️ Creating a keyframe therefore does not always take "the camera-level
+value". For position, rotation, focus and FOV, it takes **the
+camera's live value** read at the instant of the click (`ctt.get_position`, `get_pitch`, `get_roll`,
+`get_heading`, `get_focus_point`, `get_fov`). That is what makes the gesture
+useful: you place the camera, then click to freeze it.
 
 ---
 
-## 9. Ce qui manque encore
+## 9. What is still missing
 
-Un seul point, et il demande le jeu.
+A single point, and it needs the game.
 
-### Cadence d'échantillonnage des splines
+### Spline sampling cadence
 
-La règle du code est nette et n'a **jamais changé** : `record_spline` est
-appelé une fois par frame depuis `Camera.refresh` avec `dt × replayTimeMultiplier`,
-accumule, et prend un échantillon quand le total dépasse 1 — soit **un
-échantillon par seconde de temps de replay**. La ligne est celle de kasperski,
-importée le 7 août 2021 et jamais retouchée depuis (`git log -S`).
+The code's rule is clear and has **never changed**: `record_spline` is
+called once per frame from `Camera.refresh` with `dt × replayTimeMultiplier`,
+accumulates, and takes a sample when the total exceeds 1 — i.e. **one
+sample per second of replay time**. The line is kasperski's, imported on 7 August 2021
+and never touched since (`git log -S`).
 
-Les fichiers de référence en contiennent 6 à 8 fois plus. Mesuré en croisant
-les splines de `ks_silverstone_gp-seb.json` avec le temps que la voiture met
-réellement à parcourir chaque portion, relevé dans une trace enregistrée :
+The reference files contain 6 to 8 times more than that. Measured by cross-checking
+the splines of `ks_silverstone_gp-seb.json` with the time the car actually takes
+to travel each portion, taken from a recorded trace:
 
-| caméra | points | portion de tour | temps de replay | attendu à 1/s |
+| camera | points | lap portion | replay time | expected at 1/s |
 |---|---|---|---|---|
 | 2 | 31 | 0.0031 → 0.0512 | 3.7 s | ~4 |
 | 3 | 35 | 0.0527 → 0.1114 | 5.3 s | ~5 |
@@ -556,35 +556,35 @@ réellement à parcourir chaque portion, relevé dans une trace enregistrée :
 | 5 | 39 | 0.1947 → 0.2622 | 5.5 s | ~6 |
 | 13 | 44 | 0.8467 → 0.9326 | 11.4 s | ~11 |
 
-Deux hypothèses sont **éliminées** : le code n'a pas changé depuis que ces
-fichiers ont été créés, et `record_spline` n'est pas appelé plusieurs fois par
+Two hypotheses are **ruled out**: the code has not changed since these
+files were created, and `record_spline` is not called several times per
 frame.
 
-Il en reste une seule, et elle est vérifiable en quinze secondes de jeu : **que
-vaut `replayTimeMultiplier` en ralenti ?** Si Assetto Corsa y répond par un
-nombre **supérieur** à 1 — un facteur d'étirement du temps plutôt qu'une
-vitesse — alors filmer au ralenti accumule plus vite pendant que la voiture
-avance moins, et la densité observée s'explique exactement. Si la valeur est
-inférieure à 1, la densité est invariante à la vitesse de replay et il faudra
-chercher ailleurs.
+Only one remains, and it can be checked in fifteen seconds of gameplay: **what
+does `replayTimeMultiplier` equal in slow motion?** If Assetto Corsa answers with a
+number **greater** than 1 — a time-stretch factor rather than a
+speed — then filming in slow motion accumulates faster while the car
+advances less, and the observed density is explained exactly. If the value is
+less than 1, the density is invariant with playback speed and we will have to
+look elsewhere.
 
-**Le test** : enregistrer une trace (`dev_record_trace`) en mettant le replay
-au ralenti pendant quelques secondes. Le champ `rtm` de chaque frame donne la
-réponse directement, sans rien instrumenter de plus.
+**The test**: record a trace (`dev_record_trace`) while putting the replay
+in slow motion for a few seconds. The `rtm` field of each frame gives the
+answer directly, without instrumenting anything else.
 
-### Pièges relevés, à ne pas reproduire
+### Traps noted, not to be reproduced
 
-- **Code mort** : les boutons de replay de l'en-tête sont commentés, et la
-  troisième amplitude de navigation (`_mmm` / `_ppp`) n'est branchée à rien. Un
-  `grep` les fait apparaître comme s'ils existaient.
-- **`Reset` sans confirmation** détruit les deux listes de caméras et les deux
-  splines de piste, sans annulation possible.
-- **Transparence des panneaux** : le replay transparaît derrière les valeurs et
-  fausse la lecture des couleurs.
-- **Shift / Ctrl ont deux sens** selon qu'on est dans les panneaux (× 4 / ÷ 4) ou
-  en mouse look (zoom avant / arrière).
-- **Un `Focus point` tombé à 0 ne remonte plus** : son pas est multiplicatif
-  (× 0.9 / × 1.1), donc les flèches ne peuvent plus rien en faire.
-- **`Focus point` et `FOV` ignorent Ctrl et Shift**, seuls de toute l'UI.
-- **Deux diviseurs de réglage fin** coexistent, `/ 5` et `/ 10`, selon la
-  fonction qui traite le paramètre.
+- **Dead code**: the header's replay buttons are commented out, and the
+  third navigation amplitude (`_mmm` / `_ppp`) is wired to nothing. A
+  `grep` makes them show up as if they existed.
+- **`Reset` without confirmation** destroys both camera lists and both
+  track splines, with no possible undo.
+- **Panel transparency**: the replay shows through behind the values and
+  distorts the reading of the colours.
+- **Shift / Ctrl have two meanings** depending on whether you are in the panels (× 4 / ÷ 4) or
+  in mouse look (zoom in / out).
+- **A `Focus point` that has fallen to 0 no longer comes back up**: its step is multiplicative
+  (× 0.9 / × 1.1), so the arrows can no longer do anything with it.
+- **`Focus point` and `FOV` ignore Ctrl and Shift**, alone in the whole UI.
+- **Two fine-setting divisors** coexist, `/ 5` and `/ 10`, depending on which
+  function processes the parameter.

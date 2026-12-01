@@ -1,291 +1,291 @@
-# CamTool 2 — savoir accumulé
+# CamTool 2 — accumulated knowledge
 
-> Tout ce qui a été **établi** sur le code et les données existants : en
-> exécutant le vrai code Python, en lisant le SDK CSP, ou en testant en jeu.
-> Stable une fois écrit — à compléter, rarement à corriger.
+> Everything that has been **established** about the existing code and data: by
+> running the real Python code, by reading the CSP SDK, or by testing in game.
+> Stable once written — to be extended, rarely corrected.
 >
-> L'avancement est dans `docs/etat.md`, les règles dans `CLAUDE.md`.
+> Progress is in `docs/etat.md`, the rules in `docs/project-notes.md`.
 
-**Ne rien écrire ici qui n'ait été vérifié.** Ce document sert à ne pas refaire
-deux fois la même enquête : une hypothèse non vérifiée qui s'y glisse coûte plus
-cher qu'une absence.
+**Do not write anything here that has not been verified.** This document exists so
+the same investigation is not done twice: an unverified hypothesis that slips in
+costs more than a gap.
 
-## DLL sans code source (`CamTool_1-16.dll`)
+## DLL without source code (`CamTool_1-16.dll`)
 
-Code source indisponible, liée à une version précise d'AC. Objectif : **zéro appel DLL dans CamTool 3**.
-Appels encore utilisés dans `CamToolTool.py` :
+Source code unavailable, tied to a specific AC version. Goal: **zero DLL calls in CamTool 3**.
+Calls still used in `CamToolTool.py`:
 
-| Fonction DLL | Usage | Piste de remplacement CSP | Statut |
+| DLL function | Usage | CSP replacement candidate | Status |
 |---|---|---|---|
-| `IsAsyncKeyPressed` | Alt/Shift/Ctrl pour mouse look | `ac.ext_isButtonPressed` (commenté "keys not working") | à investiguer |
-| `GetPosition` (`get_position_old`) | évite le stuttering, issue #20 | `ac.ext_getCameraPositionAxis` (timing de frame ?) | à investiguer |
-| `GetHeading` | cap caméra | `ac.ext_getCameraYawRad` / `ext_getCameraDirection` (convention de signe/axe ?) | à investiguer |
-| `GetRoll` | roulis (via asin) | `ac.ext_getCameraRollRad` (commenté "not working") | à investiguer |
-| `SetReplaySpeed` | vitesse replay | à trouver | à investiguer |
-| `GetVolume` / `SetVolume` | fondu audio au changement de caméra | `ac.ext_*AudioVolume` cause des bugs son | à investiguer |
+| `IsAsyncKeyPressed` | Alt/Shift/Ctrl for mouse look | `ac.ext_isButtonPressed` (commented "keys not working") | to investigate |
+| `GetPosition` (`get_position_old`) | avoids stuttering, issue #20 | `ac.ext_getCameraPositionAxis` (frame timing?) | to investigate |
+| `GetHeading` | camera heading | `ac.ext_getCameraYawRad` / `ext_getCameraDirection` (sign/axis convention?) | to investigate |
+| `GetRoll` | roll (via asin) | `ac.ext_getCameraRollRad` (commented "not working") | to investigate |
+| `SetReplaySpeed` | replay speed | to be found | to investigate |
+| `GetVolume` / `SetVolume` | audio fade on camera change | `ac.ext_*AudioVolume` causes sound bugs | to investigate |
 
-Les statuts ci-dessus restent « à investiguer » : ils concernent le remplacement
-**en Python**, dans `CamToolTool.py`, et personne n'a testé ces `ac.ext_*`.
+The statuses above remain "to investigate": they concern the replacement
+**in Python**, in `CamToolTool.py`, and nobody has tested these `ac.ext_*`.
 
-### Équivalents Lua/CSP — validés en jeu par Théo (POC `apps/lua/CamTool3/`)
+### Lua/CSP equivalents — validated in game by Théo (POC `apps/lua/CamTool3/`)
 
-| Fonction DLL | Équivalent Lua | Validé en jeu |
+| DLL function | Lua equivalent | Validated in game |
 |---|---|---|
-| `IsAsyncKeyPressed` | `ac.isKeyDown(ac.KeyIndex.Shift/Control/Menu)` | ✅ les 3 détectées |
-| `GetPosition` | `ac.grabCamera()` → `.transform.position` | ✅ orbite continue **sans stuttering** (#20) |
-| `GetHeading` | `.transform.look` (vecteur, plus d'angle) | ✅ via la même orbite |
-| `GetRoll` | `.transform.up` (vecteur, plus d'`asin`) | ✅ via la même orbite |
-| `SetReplaySpeed` | **pas d'équivalent** : `ac.setReplayPosition(frame, playCounter)` piloté par frame | ✅ ralenti et accéléré fluides |
+| `IsAsyncKeyPressed` | `ac.isKeyDown(ac.KeyIndex.Shift/Control/Menu)` | ✅ all 3 detected |
+| `GetPosition` | `ac.grabCamera()` → `.transform.position` | ✅ continuous orbit **without stuttering** (#20) |
+| `GetHeading` | `.transform.look` (vector, no more angle) | ✅ via the same orbit |
+| `GetRoll` | `.transform.up` (vector, no more `asin`) | ✅ via the same orbit |
+| `SetReplaySpeed` | **no equivalent**: `ac.setReplayPosition(frame, playCounter)` driven per frame | ✅ smooth slow motion and fast forward |
 
-⚠️ **Et toujours pas d'équivalent pour la PAUSE.** Vérifié en balayant les
-quatre-vingts `ac.set*` du SDK : rien ne met un replay en pause.
-`ui.setKeyboardButtonDown` ne dépanne pas non plus — « affects current IMGUI
-context only », elle ne parle pas au jeu. Le seul contournement serait le même
-que ci-dessus, CamTool pilotant le curseur en permanence, ce qui changerait le
-comportement du replay pour tout le monde — **écarté par Théo**.
+⚠️ **And still no equivalent for PAUSE.** Verified by scanning the
+eighty `ac.set*` of the SDK: nothing puts a replay on pause.
+`ui.setKeyboardButtonDown` does not help either — "affects current IMGUI
+context only", it does not talk to the game. The only workaround would be the same as
+above, CamTool driving the cursor permanently, which would change the
+replay behaviour for everybody — **ruled out by Théo**.
 
-En revanche **lire** l'état est documenté et fiable : `ac.getGameDeltaT()`
-rend zéro « if sim **or replay** are paused », donc quelle que soit l'origine
-de la pause. D'où un indicateur, et pas un bouton.
-| `GetVolume` / `SetVolume` | `ac.getAudioVolume` / `ac.setAudioVolume` | ✅ rampes sans artefact sonore |
+On the other hand, **reading** the state is documented and reliable: `ac.getGameDeltaT()`
+returns zero "if sim **or replay** are paused", so whatever the origin
+of the pause. Hence an indicator, and not a button.
+| `GetVolume` / `SetVolume` | `ac.getAudioVolume` / `ac.setAudioVolume` | ✅ ramps without sound artefact |
 
-Également validé en jeu : `.fov` (degrés, direct), `.dofFactor`/`.dofDistance`,
-et `.ownShare` (fondu natif AC ↔ script, transition douce → piste sérieuse pour **#16**).
+Also validated in game: `.fov` (degrees, direct), `.dofFactor`/`.dofDistance`,
+and `.ownShare` (native AC ↔ script fade, smooth transition → serious candidate for **#16**).
 
-**#38 non reproduit** : aucun artefact observé en descendant le FOV jusqu'à 2°.
-Cela ne veut pas dire que c'est réglé — il faut d'abord un cas qui reproduit le
-bug dans la version Python pour comparer à scène égale.
+**#38 not reproduced**: no artefact observed when dropping the FOV down to 2°.
+That does not mean it is fixed — a case that reproduces the
+bug in the Python version is needed first, to compare on an identical scene.
 
-**Lire la caméra vivante d'AC** (pour créer un keyframe depuis la vue courante) :
-résolu. `transformOriginal` se fige à `ownShare = 1` parce qu'AC lâche la caméra,
-mais `ac.getCameraPosition/Forward/Up/FOV` continuent de reporter la caméra
-vivante tant qu'on ne la tient pas. ✅ Validé en jeu, y compris l'aller-retour
-complet : capture de la vue courante → grab → restitution exacte de la pose.
-**C'est le cycle « je place la vue → je keyframe → je rejoue » : la brique
-centrale de CamTool est prouvée en Lua.**
+**Reading AC's live camera** (to create a keyframe from the current view):
+solved. `transformOriginal` freezes at `ownShare = 1` because AC releases the camera,
+but `ac.getCameraPosition/Forward/Up/FOV` keep reporting the live
+camera as long as we do not hold it. ✅ Validated in game, including the full
+round trip: capture of the current view → grab → exact restoration of the pose.
+**This is the "I place the view → I keyframe → I replay" cycle: CamTool's
+central building block is proven in Lua.**
 
-**Mouse look** : ✅ fonctionne (`uiState.mouseDelta`, gaté par une touche
-modificatrice comme dans CamTool 2). Réserve d'ergonomie : la visée est moins
-douce que la caméra libre d'AC (F7), qui applique visiblement un lissage. Le POC
-envoie le delta souris brut — à corriger par un lissage exponentiel, ce n'est pas
-une limite de l'API.
+**Mouse look**: ✅ works (`uiState.mouseDelta`, gated by a modifier
+key as in CamTool 2). Ergonomics reservation: aiming is less
+smooth than AC's free camera (F7), which visibly applies smoothing. The POC
+sends the raw mouse delta — to be corrected with an exponential smoothing, this is not
+an API limitation.
 
-Règles :
-- Ne jamais ajouter de nouvel appel DLL.
-- Ne supprimer un appel DLL qu'avec un équivalent CSP **validé en jeu** (voir « Sondes de comparaison » dans `CLAUDE.md`).
-- Documenter chaque conversion d'axe/signe dans le code (AC : Y vertical ; mapping d'axes CSP déjà présent dans `get_position`).
-- Mettre à jour ce tableau à chaque avancée.
+Rules:
+- Never add a new DLL call.
+- Only remove a DLL call with a CSP equivalent **validated in game** (see "Comparison probes" in `docs/project-notes.md`).
+- Document every axis/sign conversion in the code (AC: Y vertical; CSP axis mapping already present in `get_position`).
+- Update this table on every advance.
 
-## Compatibilité des données
+## Data compatibility
 
-- Les fichiers JSON existants des utilisateurs (`data/*.json`) doivent rester chargeables. Exemples de référence : `data/spa_-init.json`, `data/ks_red_bull_ring_layout_gp-init.json` (à copier en fixtures de test).
-- Introduire un champ `version` de schéma + fonctions de migration pures et testées. Jamais de rupture silencieuse.
-### Registre des bizarreries du legacy
+- Existing users' JSON files (`data/*.json`) must remain loadable. Reference examples: `data/spa_-init.json`, `data/ks_red_bull_ring_layout_gp-init.json` (to be copied as test fixtures).
+- Introduce a schema `version` field + pure, tested migration functions. Never a silent break.
+### Register of legacy oddities
 
-Comportements confirmés **en exécutant le vrai code Python** ou en lisant le code
-de près. Tous reproduits à l'identique dans le portage Lua et épinglés par un
-test, pour qu'aucune correction n'arrive par accident — sauf le #8, écart voulu.
+Behaviours confirmed **by running the real Python code** or by reading the code
+closely. All reproduced identically in the Lua port and pinned by a
+test, so that no fix arrives by accident — except #8, a deliberate difference.
 
-| # | Comportement | Déclencheur | Effet observable | Test |
+| # | Behaviour | Trigger | Observable effect | Test |
 |---|---|---|---|---|
-| 1 | `SolveCubic` écrit `return result` au lieu de `self.result` → `NameError` | racine double exacte, racine simple dans [0,1] | `GetY` avale → `None` → `interpolate` avale son `TypeError` → **paramètre caméra `None` pour la frame** | `test_cubic.lua` |
-| 2 | `convert_fov_2_focal_length` renvoie la sentinelle `0.00001` **dans les deux sens** | `val == 0` | `encode` et `decode` ne sont pas inverses : `decode(encode(0))` = 99985 | `test_fov.lua` |
-| 3 | `1/(val+15)` non gardé | FOV exactement −15 | division par zéro. Python lève (comportement exact du gestionnaire appelant **non vérifié**) ; Lua renvoie `inf` qui se propage | `test_fov.lua` |
-| 4 | `SolveQuadratic(0, 0, c)` renvoie `c` | cubique dégénérée, tous coefficients nuls sauf `d` | la constante est servie comme paramètre de courbe `t`, sans borne [0,1] | `cubic_golden.lua` |
-| 5 | Mélange de position : les axes Y et Z utilisent `ctt.get_position(0)` — l'axe **X** (`InterpolateFrame.py` ~156 et ~177) | `transform_loc_strength < 1` | Y et Z sont mélangés avec la coordonnée X de la caméra. Copier-coller. **Dormant** : vaut 1.0 sur les 566 caméras de référence, jamais keyframé | — |
-| 6 | `locCameraData.transform_rot_strength = loc_transform_loc_strength` (~119) | `transform_loc_strength` keyframé | la force de **translation** est écrite dans le cache de la force de **rotation**. **Dormant** : jamais keyframé dans les fichiers de référence | — |
-| 7 | `self.__shake_offset / info.graphics.replayTimeMultiplier` (`Camera.py` ~644) — division **sans affectation**, le résultat est jeté | shake d'offset actif en ralenti ou accéléré | le shake d'offset n'est **pas** mis à l'échelle par la vitesse de replay, contrairement au shake de rotation qui l'est. Diviser maintenant changerait le rendu des caméras existantes | `test_shake.lua` |
-| 8 | `is_last_camera` choisit la liste (stand ou piste) selon que **la voiture** est aux stands, pas selon **la caméra active** (`data.py` ~125) | voiture aux stands, fichier **sans caméra de stand** | la **première** caméra de piste passe pour « la dernière » : au-delà de 0.5 de piste, ses keyframes sont lues un tour en arrière et peuvent se figer (même mécanisme que #23). **Non reproduit** — seul écart du registre, tranché par Théo : le portage décide selon le type de la caméra active, comme le fait déjà `get_camera_out` | `test_pitlane.lua` |
-| 9 | L'historique de l'extra car (50 positions, pour l'avance de `OFF TRACKING`) n'est tenu que **pendant que `MIX` > 0** (`InterpolateFrame.py` ~253) | `MIX` qui remonte au-dessus de 0 | l'avance est calculée sur un historique périmé, ou rempli de zéros la première fois : visée faussée pendant ~50 frames, même famille que #16. **Non reproduit**, écart voulu : le portage tient l'historique à chaque frame, et en recommence un quand l'extra car change | `test_mix.lua` |
-| 10 | Extra car = voiture suivie (le cas par défaut, les deux valant 0) : `calculate_cam_rot_to_tracking_car` est appelée deux fois par frame pour la même voiture | `MIX` > 0 sans extra car choisie | l'historique de la voiture suivie avance de deux pas par frame, ce qui change un peu son avance alors que le mélange ne change rien. **Non reproduit** : le portage ne mélange pas une voiture avec elle-même | `test_mix.lua` |
-| 11 | Mouse look compté en **frames** : 60 échantillons, freinage 0.95 et rotation appliqués par frame (`MouseLook.py`) | toute machine qui ne tourne pas à 60 FPS | à 144 FPS, le même geste tourne la caméra ~2,4 fois plus loin et l'élan dure 0,4 s. **Non reproduit**, tranché par Théo : horloge fixe à 60 Hz, identique à CamTool 2 à 60 FPS | `test_mouselook.lua` |
-| 12 | L'adoucissement du zoom démarre à « touche tout juste relâchée » (`__t_zoom = 0`, mode `"in"`) | chargement de l'app, caméra libre | la caméra libre zoome de plusieurs degrés pendant le premier quart de seconde. **Non reproduit** : le zoom démarre au repos | `test_mouselook.lua` |
+| 1 | `SolveCubic` writes `return result` instead of `self.result` → `NameError` | exact double root, simple root in [0,1] | `GetY` swallows it → `None` → `interpolate` swallows its `TypeError` → **camera parameter `None` for the frame** | `test_cubic.lua` |
+| 2 | `convert_fov_2_focal_length` returns the sentinel `0.00001` **in both directions** | `val == 0` | `encode` and `decode` are not inverses: `decode(encode(0))` = 99985 | `test_fov.lua` |
+| 3 | `1/(val+15)` unguarded | FOV exactly −15 | division by zero. Python raises (exact behaviour of the calling handler **not verified**); Lua returns `inf` which propagates | `test_fov.lua` |
+| 4 | `SolveQuadratic(0, 0, c)` returns `c` | degenerate cubic, all coefficients zero except `d` | the constant is served as the curve parameter `t`, without the [0,1] bound | `cubic_golden.lua` |
+| 5 | Position mixing: the Y and Z axes use `ctt.get_position(0)` — the **X** axis (`InterpolateFrame.py` ~156 and ~177) | `transform_loc_strength < 1` | Y and Z are mixed with the camera's X coordinate. Copy-paste. **Dormant**: equals 1.0 on all 566 reference cameras, never keyframed | — |
+| 6 | `locCameraData.transform_rot_strength = loc_transform_loc_strength` (~119) | `transform_loc_strength` keyframed | the **translation** strength is written into the **rotation** strength cache. **Dormant**: never keyframed in the reference files | — |
+| 7 | `self.__shake_offset / info.graphics.replayTimeMultiplier` (`Camera.py` ~644) — division **without assignment**, the result is discarded | offset shake active in slow motion or fast forward | the offset shake is **not** scaled by replay speed, unlike the rotation shake which is. Dividing now would change the rendering of existing cameras | `test_shake.lua` |
+| 8 | `is_last_camera` picks the list (pit or track) depending on whether **the car** is in the pits, not on **the active camera** (`data.py` ~125) | car in the pits, file **without a pit camera** | the **first** track camera passes for "the last one": past 0.5 of the track, its keyframes are read one lap back and can freeze (same mechanism as #23). **Not reproduced** — the only difference in the register, settled by Théo: the port decides according to the type of the active camera, as `get_camera_out` already does | `test_pitlane.lua` |
+| 9 | The extra car history (50 positions, for `OFF TRACKING` lead) is maintained only **while `MIX` > 0** (`InterpolateFrame.py` ~253) | `MIX` rising back above 0 | the lead is computed on a stale history, or one filled with zeros the first time: aiming wrong for ~50 frames, same family as #16. **Not reproduced**, deliberate difference: the port maintains the history on every frame, and starts a new one when the extra car changes | `test_mix.lua` |
+| 10 | Extra car = followed car (the default case, both being 0): `calculate_cam_rot_to_tracking_car` is called twice per frame for the same car | `MIX` > 0 without an extra car chosen | the followed car's history advances two steps per frame, which slightly changes its lead while the mixing changes nothing. **Not reproduced**: the port does not mix a car with itself | `test_mix.lua` |
+| 11 | Mouse look counted in **frames**: 60 samples, damping 0.95 and rotation applied per frame (`MouseLook.py`) | any machine that does not run at 60 FPS | at 144 FPS, the same gesture turns the camera ~2.4 times further and the momentum lasts 0.4 s. **Not reproduced**, settled by Théo: fixed 60 Hz clock, identical to CamTool 2 at 60 FPS | `test_mouselook.lua` |
+| 12 | Zoom easing starts on "key just released" (`__t_zoom = 0`, mode `"in"`) | app load, free camera | the free camera zooms by several degrees during the first quarter of a second. **Not reproduced**: zoom starts at rest | `test_mouselook.lua` |
 
-Nature différente, donc traitement différent :
+A different nature, therefore a different treatment:
 
-- **#2 est un choix d'encodage**, donc il disparaît de lui-même si CamTool 3
-  stocke le FOV en degrés : la bizarrerie ne vit plus que dans le lecteur des
-  anciens fichiers.
-- **#1 et #4 sont des bugs de calcul.** Les corriger déplace les courbes, donc
-  change des vidéos déjà montées. À mettre derrière le sélecteur de version.
-- **#3 est un trou de validation.** Le corriger est sûr quelle que soit la
-  version : l'ancien code ne produisait aucune valeur exploitable (exception
-  d'un côté, `inf` de l'autre), donc aucune vidéo ne peut en dépendre.
+- **#2 is an encoding choice**, so it disappears on its own if CamTool 3
+  stores the FOV in degrees: the oddity then only lives on in the reader of the
+  old files.
+- **#1 and #4 are computation bugs.** Fixing them shifts the curves, therefore
+  changes videos already edited. To be put behind the version selector.
+- **#3 is a validation hole.** Fixing it is safe whatever the
+  version: the old code produced no usable value (exception
+  on one side, `inf` on the other), so no video can depend on it.
 
-### Les caméras d'Assetto Corsa : un cycle de six, pas de cinq
+### Assetto Corsa's cameras: a cycle of six, not five
 
-`CamMode.changeCamModeZero` (`classes/CamMode.py`) calcule
-`numberOfF1 = 6 - last_cam_offset + offset` puis retranche 6 s'il dépasse :
-**le cycle de la famille F1 a six positions** dans le modèle de CamTool 2, de
-0 à 5.
+`CamMode.changeCamModeZero` (`classes/CamMode.py`) computes
+`numberOfF1 = 6 - last_cam_offset + offset` then subtracts 6 if it overflows:
+**the F1 family cycle has six positions** in CamTool 2's model, from
+0 to 5.
 
-| offset | nom CamTool 2 | `ac.DrivableCamera` de CSP |
+| offset | CamTool 2 name | CSP `ac.DrivableCamera` |
 |---|---|---|
 | 0 | chase | `Chase` = 0 |
 | 1 | chase far | `Chase2` = 1 |
 | 2 | hood | `Bonnet` = 2 |
 | 3 | subjective | `Bumper` = 3 |
 | 4 | cockpit | `Dash` = 4 |
-| 5 | **steering wheel** | **rien — l'énumération s'arrête à 4** |
+| 5 | **steering wheel** | **nothing — the enumeration stops at 4** |
 
-Les cinq premières correspondent une à une. La sixième n'a **pas de nom** côté
-CSP, et la question s'est posée de savoir si elle existait : la demander
-aurait pu retomber sur la cinquième, rendant `steering wheel` et `cockpit`
-identiques à l'écran.
+The first five match one to one. The sixth has **no name** on the
+CSP side, and the question arose whether it existed: requesting it
+could have fallen back on the fifth, making `steering wheel` and `cockpit`
+identical on screen.
 
-**Vérifié en jeu par Théo : ce sont bien deux vues différentes.** La sixième
-position existe donc, `ac.setCurrentDrivableCamera(5)` l'atteint, et
-**l'énumération `ac.DrivableCamera` du SDK est incomplète** — à retenir avant
-de se fier à ses bornes pour autre chose.
+**Verified in game by Théo: they are indeed two different views.** The sixth
+position therefore exists, `ac.setCurrentDrivableCamera(5)` reaches it, and
+**the SDK's `ac.DrivableCamera` enumeration is incomplete** — worth remembering before
+trusting its bounds for anything else.
 
-`CamTool3.lua` garde la relecture de `sim.driveableCameraMode` à la frame
-suivante, qui logge `WARNING ... settled on N` si le jeu retient autre chose
-que ce qu'on a demandé. Elle ne se déclenche plus ici ; elle reste parce
-qu'une autre version de CSP pourrait ne pas se comporter pareil, et qu'une
-caméra silencieusement remplacée est invisible autrement.
+`CamTool3.lua` keeps the re-reading of `sim.driveableCameraMode` on the
+next frame, which logs `WARNING ... settled on N` if the game retains something other
+than what was requested. It no longer triggers here; it stays because
+another CSP version might not behave the same, and a
+silently replaced camera is otherwise invisible.
 
-### Migration à sens unique — acté par Théo
+### One-way migration — settled by Théo
 
-**CamTool 3 lit les fichiers CamTool 2 et écrit toujours le nouveau format.**
-Les nouveaux fichiers ne doivent pas porter les erreurs du registre ci-dessus.
+**CamTool 3 reads CamTool 2 files and always writes the new format.**
+The new files must not carry the errors from the register above.
 
-**Deux axes distincts, ne jamais les fusionner :**
+**Two distinct axes, never to be merged:**
 
-| Champ | Sens |
+| Field | Meaning |
 |---|---|
-| `version` | comment les valeurs sont **encodées** sur disque |
-| `interpolation_mode` | quels **calculs** de courbe s'appliquent (`legacy` / `fixed`) |
+| `version` | how the values are **encoded** on disk |
+| `interpolation_mode` | which curve **computations** apply (`legacy` / `fixed`) |
 
-Les confondre est l'erreur facile : migrer un fichier vers le nouvel encodage ne
-doit **pas** le basculer vers les courbes corrigées, sinon des vidéos déjà
-montées changeraient. Un fichier migré est donc `version = 1` **et**
-`interpolation_mode = 'legacy'`. Seules les caméras créées dans CamTool 3
-obtiennent `'fixed'`, et le mode est conservé à la sauvegarde.
+Confusing them is the easy mistake: migrating a file to the new encoding must
+**not** switch it to the corrected curves, otherwise videos already
+edited would change. A migrated file is therefore `version = 1` **and**
+`interpolation_mode = 'legacy'`. Only the cameras created in CamTool 3
+get `'fixed'`, and the mode is preserved on save.
 
-Implémenté dans `core/data.lua`, qui prend une table déjà parsée (le parsing
-JSON reste à l'adaptateur, côté CSP) — c'est ce qui rend la migration testable
-hors jeu.
+Implemented in `core/data.lua`, which takes an already parsed table (the JSON
+parsing stays with the adapter, on the CSP side) — that is what makes the migration testable
+outside the game.
 
-État de la validation : les **32** fichiers de référence passent le chargeur Lua,
-566 caméras, 1768 valeurs de FOV, toutes décodées entre 0,5° et 55,4°, aucune
-nulle ni négative. `camera_fov` est le seul champ encodé ;
-`camera_focus_point` contient des mètres bruts.
+Validation state: the **32** reference files pass the Lua loader,
+566 cameras, 1768 FOV values, all decoded between 0.5° and 55.4°, none of them
+null or negative. `camera_fov` is the only encoded field;
+`camera_focus_point` contains raw metres.
 
-Reste ouvert : `interpolation_mode` est **par fichier**. Le mettre par caméra
-permettrait de mélanger anciennes et nouvelles caméras dans un même set, au prix
-de plus de complexité. À trancher si le besoin apparaît.
+Still open: `interpolation_mode` is **per file**. Making it per camera
+would allow mixing old and new cameras in the same set, at the cost
+of more complexity. To be decided if the need arises.
 
-- La compatibilité porte sur la **sémantique**, pas seulement la syntaxe JSON : `camera_fov` est stocké sous forme convertie `1/(fov+15)` (voir `convert_fov_2_focal_length`), les angles sont en radians, `camera_in`/`the_x` sont des positions normalisées 0..1, deux modes `pos` et `time`. Toute nouvelle implémentation doit reproduire ces conventions à l'identique (vérifié par golden master).
+- Compatibility covers the **semantics**, not just the JSON syntax: `camera_fov` is stored in converted form `1/(fov+15)` (see `convert_fov_2_focal_length`), the angles are in radians, `camera_in`/`the_x` are normalized 0..1 positions, two modes `pos` and `time`. Any new implementation must reproduce these conventions identically (verified by golden master).
 
-## Problèmes connus et pistes (issues GitHub)
+## Known problems and leads (GitHub issues)
 
-Hypothèses issues de la lecture du code, **à confirmer par un test** avant toute correction :
+Hypotheses from reading the code, **to be confirmed by a test** before any fix:
 
-- **#34 latence des touches — CAUSE CONFIRMÉE par l'auteur.** Théo dans le fil :
-  « I had to add a library to manage the new keyboard shortcuts I have added ».
-  C'est `classes/hotkey.py`, qui appelle `keyboard.add_hotkey`, et la
-  bibliothèque `keyboard/` vendorisée installe un **hook bas niveau global**
-  (`WH_KEYBOARD_LL`). Toutes les touches de la machine y passent avant
-  d'atteindre leur destinataire, et le callback tourne dans le Python 3.3
-  embarqué d'AC, déjà occupé par `acUpdate`.
+- **#34 key latency — CAUSE CONFIRMED by the author.** Théo in the thread:
+  "I had to add a library to manage the new keyboard shortcuts I have added".
+  That is `classes/hotkey.py`, which calls `keyboard.add_hotkey`, and the
+  vendored `keyboard/` library installs a **global low-level hook**
+  (`WH_KEYBOARD_LL`). Every key on the machine goes through it before
+  reaching its recipient, and the callback runs in AC's embedded
+  Python 3.3, already busy with `acUpdate`.
 
-  Le rapporteur d'origine ne pouvait plus jouer au clavier ; un second
-  (`xNAPx`) confirme la gêne **sans jouer au clavier du tout** — caméra libre,
-  pilote IA, bascule de ReShade. Cohérent : le hook est dans le chemin de
-  toutes les touches, pas seulement des raccourcis de l'app.
+  The original reporter could no longer play with the keyboard; a second one
+  (`xNAPx`) confirms the annoyance **without playing with the keyboard at all** — free
+  camera, AI driver, ReShade toggle. Consistent: the hook is in the path of
+  every key, not just of the app's shortcuts.
 
-  ⚠️ **Le fil mélange deux problèmes.** La seconde moitié du message de
-  `xNAPx` — « the app starts acting weirdly after a while not allowing to
-  access free camera anymore » — n'est pas le hook : c'est la comptabilité de
-  `CamMode.changeCamModeZero`, qui appuie sur F1 un certain nombre de fois
-  depuis un décalage mémorisé (`last_cam_offset`) et se désynchronise dès que
-  quelqu'un touche aux caméras autrement. Les deux ont disparu en Lua, mais
-  par des moyens différents : pas de hook d'un côté,
-  `ac.setCurrentDrivableCamera` de l'autre.
+  ⚠️ **The thread mixes two problems.** The second half of `xNAPx`'s
+  message — "the app starts acting weirdly after a while not allowing to
+  access free camera anymore" — is not the hook: it is the bookkeeping of
+  `CamMode.changeCamModeZero`, which presses F1 a certain number of times
+  from a memorised offset (`last_cam_offset`) and desynchronises as soon as
+  someone touches the cameras in another way. Both disappeared in Lua, but
+  by different means: no hook on one side,
+  `ac.setCurrentDrivableCamera` on the other.
 
-- **#38 artefacts à petit FOV** : l'ancien `set_fov` ajustait le near clipping (`near = clamp(2 - fov/50, 0.1, 2)`, lignes commentées dans `CamToolTool.set_fov`) ; la version CSP ne le fait plus → z-fighting probable.
-- **#37 interpolation** : chaque paramètre est interpolé indépendamment. Position/rotation : Bézier cubique par canal (`interpolate`) avec corrections spéciales sur le premier et le dernier segment ; FOV, shake, offsets/forces de tracking : easing sinus (`interpolate_sin`) qui marque un arrêt à chaque keyframe ; splines enregistrées : linéaire (`interpolate_spline`). Rotations en angles d'Euler séparés, sans normalisation ±π visible dans l'interpolation des keyframes (contrairement au tracking dans `Camera.py`).
-- Voir aussi le **registre des bizarreries** plus haut dans ce fichier : six comportements confirmés, chacun reproduit et épinglé par un
-  test dans le portage Lua.
-- **Le cap n'est PAS `rot_z`.** Erreur coûteuse, à ne pas refaire. Le cap final
-  est un mélange pondéré de trois sources (`InterpolateFrame.py` ~283), chacune
-  ramenée à la révolution la plus proche par `normalize_angle` avant le blend :
-  1. `rot_z` keyframé, pondéré par `transform_rot_strength`, mélangé au cap courant
-  2. la spline enregistrée
-  3. **la direction vers la voiture suivie**, pondérée par `tracking_strength_heading`
-  **98 % des 566 caméras de référence utilisent le tracking** (8 seulement visent
-  sans lui) : pour presque toutes, c'est la source 3 qui donne la visée. Toute
-  lecture de caméra qui n'applique que `rot_z` pointera n'importe où.
-- **Convention d'angles, explicite dans `Camera.calculate_cam_rot_to_tracking_car`** —
-  inutile de la deviner :
-  `heading = atan2(dx, dy) + pi/2` et `pitch = atan2(dz, sqrt(dx²+dy²))`,
-  deltas en espace CamTool (Z-up). Portée dans `core/angles.lua`, avec un test
-  d'aller-retour qui vérifie que `lookVector` inverse exactement `aimAt`.
-- **Axes** : CamTool stocke en **Z-up**, AC est en **Y-up**. `position AC =
-  vec3(loc_x, loc_z, loc_y)`. Confirmé deux fois : les splines de piste mettent
-  tout le dénivelé dans `loc_z` (Spa 102 m, Red Bull Ring 63 m), et
-  `CamToolTool.get_position` mappe l'axe CamTool 2 vers l'axe CSP 1.
-- **Interpolateur non réentrant** : le singleton `interpolation` stocke ses variables de travail dans `self` (`self.i`, `self.points`, `self.ratio`…) → fuite d'état possible entre appels. À corriger en premier lors du refactoring (variables locales, fonctions pures).
-- **#16 glissement — UNE cause confirmée, PAS toute l'issue.** `Camera.py`
-  initialise son historique de positions de voiture avec **50 vecteurs nuls**
-  (`__max_tracked_car_positions = 50`, remplis de `vec3()` = origine). Pendant
-  les 50 premières frames de tracking, la moyenne est donc tirée vers l'origine
-  du monde et la position extrapolée (`latest + (latest - avg)`) déborde dans
-  la direction opposée. Théo a comparé les deux en jeu avec la case à cocher du
-  POC : **le glissement apparaît avec le remplissage à zéro et disparaît
-  sans.** Chiffré depuis, hors jeu : **20,5° sur 0,82 s** pour une caméra de
-  bord de piste, et `tests/test_trace_replay.lua` mesure **1,56 rad (89°)** sur
-  une vraie session enregistrée.
+- **#38 small-FOV artefacts**: the old `set_fov` adjusted the near clipping (`near = clamp(2 - fov/50, 0.1, 2)`, commented lines in `CamToolTool.set_fov`); the CSP version no longer does → probable z-fighting.
+- **#37 interpolation**: each parameter is interpolated independently. Position/rotation: cubic Bézier per channel (`interpolate`) with special corrections on the first and last segment; FOV, shake, tracking offsets/strengths: sine easing (`interpolate_sin`) which marks a stop at every keyframe; recorded splines: linear (`interpolate_spline`). Rotations as separate Euler angles, with no ±π normalization visible in the keyframe interpolation (unlike tracking in `Camera.py`).
+- See also the **register of oddities** higher up in this file: six confirmed behaviours, each reproduced and pinned by a
+  test in the Lua port.
+- **The heading is NOT `rot_z`.** A costly mistake, not to be made again. The final heading
+  is a weighted blend of three sources (`InterpolateFrame.py` ~283), each
+  brought to the nearest revolution by `normalize_angle` before the blend:
+  1. keyframed `rot_z`, weighted by `transform_rot_strength`, blended with the current heading
+  2. the recorded spline
+  3. **the direction towards the followed car**, weighted by `tracking_strength_heading`
+  **98 % of the 566 reference cameras use tracking** (only 8 aim
+  without it): for almost all of them, it is source 3 that provides the aim. Any
+  camera reading that applies only `rot_z` will point anywhere.
+- **Angle convention, explicit in `Camera.calculate_cam_rot_to_tracking_car`** —
+  no need to guess it:
+  `heading = atan2(dx, dy) + pi/2` and `pitch = atan2(dz, sqrt(dx²+dy²))`,
+  deltas in CamTool space (Z-up). Carried over into `core/angles.lua`, with a round-trip
+  test that verifies `lookVector` exactly inverts `aimAt`.
+- **Axes**: CamTool stores in **Z-up**, AC is in **Y-up**. `position AC =
+  vec3(loc_x, loc_z, loc_y)`. Confirmed twice: the track splines put
+  all the elevation in `loc_z` (Spa 102 m, Red Bull Ring 63 m), and
+  `CamToolTool.get_position` maps CamTool 2's axis to CSP's axis 1.
+- **Non-reentrant interpolator**: the `interpolation` singleton stores its working variables in `self` (`self.i`, `self.points`, `self.ratio`…) → possible state leak between calls. To be fixed first during the refactoring (local variables, pure functions).
+- **#16 drift — ONE confirmed cause, NOT the whole issue.** `Camera.py`
+  initialises its car position history with **50 null vectors**
+  (`__max_tracked_car_positions = 50`, filled with `vec3()` = origin). During
+  the first 50 tracking frames, the average is therefore pulled towards the world
+  origin and the extrapolated position (`latest + (latest - avg)`) overflows in
+  the opposite direction. Théo compared the two in game with the POC's checkbox:
+  **the drift appears with the zero fill and disappears
+  without it.** Quantified since then, outside the game: **20.5° over 0.82 s** for a
+  trackside camera, and `tests/test_trace_replay.lua` measures **1.56 rad (89°)** on
+  a real recorded session.
 
-  ⚠️ **CamTool 3 ne le reproduit plus** (`legacyZeroFill` n'est plus piloté par
-  le mode du fichier), **et Théo voit toujours un glissement**, de façon
-  intermittente. Donc ce remplissage à zéro était *une* cause et pas *la*
-  cause. La suite — pistes rangées et protocole de mesure en jeu — est dans
+  ⚠️ **CamTool 3 no longer reproduces it** (`legacyZeroFill` is no longer driven by
+  the file's mode), **and Théo still sees a drift**, intermittently.
+  So this zero fill was *one* cause and not *the*
+  cause. The follow-up — the sorted leads and the in-game measurement protocol — is in
   `docs/etat.md`, section #16.
 
-  Le second mécanisme trouvé au même endroit : le même historique n'était pas
-  vidé **après un saut de replay**, ce qui vaut 1 à 3° selon la géométrie.
-  Corrigé aussi. Les deux étaient réels et aucun des deux ne ferme l'issue.
-- **#25 shake non keyframable — élément concret.** `camera_shake_strength` est
-  bien interpolé (easing sinus), mais `camera_offset_shake_strength` a un
-  emplacement dans chaque keyframe et est pourtant lu **au niveau caméra**,
-  jamais interpolé. Idem pour `spline_affect_pitch`/`roll`/`heading`.
-- **#23 dernière caméra buguée — CAUSE CONFIRMÉE en jeu par Théo.**
-  La dernière caméra est active de son `camera_in` jusqu'à la fin du tour, puis
-  au-delà de la ligne jusqu'à ce que la première prenne le relais. Pour
-  interpoler à travers ce saut, CamTool lit ses keyframes **un tour en arrière**
-  (`the_x -= 1`), ce qui suppose qu'ils soient stockés en négatif.
-  Deux des trois dernières caméras multi-keyframes des fichiers de référence le
-  sont (Red Bull Ring `[-0.096 … 0.08]`, Spa `[-0.102 … 0.062]` avec un
-  `camera_in` de **1.0078**). **La troisième non** : le_lancone a ses keyframes
-  à `[0.947, 0.962, 0.964]`, entièrement avant la ligne.
-  Or le legacy décale quand même — il ne teste que « est-ce la dernière » et
-  « `the_x > 0.5` ». La requête tombe donc à −0,05, avant tous les keyframes, et
-  `interpolate` renvoie le premier : **la caméra se fige dessus tout du long.**
-  Correctif en mode `fixed` : ne décaler que si les keyframes sont réellement
-  stockés décalés (`evaluate.hasWrappedKeyframes`). Les deux comportements sont
-  derrière une case à cocher, legacy par défaut.
-  **Confirmé dans CamTool 2** : sur `le_lancone` (fichier `lancia`), la dernière
-  caméra doit passer de 54,2° à 12,3° de FOV à 96,36 % du parcours. Le zoom ne
-  se produit pas — elle reste figée sur son premier keyframe, exactement comme
-  le prédit le mécanisme ci-dessus. Le même fichier dans CamTool 3 reproduit le
-  bug case cochée et zoome correctement case décochée.
-  Note : le déclencheur ne teste pas s'il s'agit d'un circuit, donc le bug frappe
-  aussi les spéciales de rallye, où le décalage n'a même pas de raison d'être.
-  **Contre-épreuve passée** : sur `ks_red_bull_ring_layout_gp-init.json`, dont la
-  dernière caméra (UI n°11) traverse la ligne avec 6 keyframes stockés décalés,
-  la séquence de FOV (1,00° → 3,32° → 2,50° → 4,50°) est **identique** case
-  cochée ou décochée. La détection `hasWrappedKeyframes` reconnaît donc bien le
-  cas correct sans le modifier. Les trois niveaux sont validés : bug reproduit
-  dans CamTool 2, reproduit puis corrigé dans CamTool 3, cas sain intact.
-  **Reste à trancher : le correctif doit-il devenir le comportement par défaut ?**
-  (voir « Décisions ouvertes » dans `docs/etat.md`)
+  The second mechanism found in the same place: the same history was not
+  cleared **after a replay jump**, which is worth 1 to 3° depending on the geometry.
+  Fixed as well. Both were real and neither of them closes the issue.
+- **#25 shake not keyframable — concrete element.** `camera_shake_strength` is
+  indeed interpolated (sine easing), but `camera_offset_shake_strength` has a
+  slot in every keyframe and is nevertheless read **at camera level**,
+  never interpolated. Same for `spline_affect_pitch`/`roll`/`heading`.
+- **#23 last camera buggy — CAUSE CONFIRMED in game by Théo.**
+  The last camera is active from its `camera_in` until the end of the lap, then
+  past the line until the first one takes over. To
+  interpolate across that jump, CamTool reads its keyframes **one lap back**
+  (`the_x -= 1`), which assumes they are stored negative.
+  Two of the three last multi-keyframe cameras in the reference files
+  are (Red Bull Ring `[-0.096 … 0.08]`, Spa `[-0.102 … 0.062]` with a
+  `camera_in` of **1.0078**). **The third is not**: le_lancone has its keyframes
+  at `[0.947, 0.962, 0.964]`, entirely before the line.
+  Yet legacy shifts anyway — it only tests "is this the last one" and
+  "`the_x > 0.5`". The query therefore lands at −0.05, before all the keyframes, and
+  `interpolate` returns the first one: **the camera freezes on it all the way through.**
+  Fix in `fixed` mode: only shift if the keyframes are actually
+  stored shifted (`evaluate.hasWrappedKeyframes`). Both behaviours are
+  behind a checkbox, legacy by default.
+  **Confirmed in CamTool 2**: on `le_lancone` (file `lancia`), the last
+  camera should go from 54.2° to 12.3° FOV at 96.36 % of the course. The zoom does
+  not happen — it stays frozen on its first keyframe, exactly as
+  the mechanism above predicts. The same file in CamTool 3 reproduces the
+  bug with the box checked and zooms correctly with the box unchecked.
+  Note: the trigger does not test whether this is a circuit, so the bug hits
+  rally special stages too, where the shift does not even have a reason to exist.
+  **Counter-test passed**: on `ks_red_bull_ring_layout_gp-init.json`, whose
+  last camera (UI n°11) crosses the line with 6 keyframes stored shifted,
+  the FOV sequence (1.00° → 3.32° → 2.50° → 4.50°) is **identical** with the box
+  checked or unchecked. The `hasWrappedKeyframes` detection therefore correctly recognises the
+  right case without modifying it. All three levels are validated: bug reproduced
+  in CamTool 2, reproduced then fixed in CamTool 3, healthy case intact.
+  **Still to be decided: should the fix become the default behaviour?**
+  (see "Open decisions" in `docs/etat.md`)
 
-  Deux anomalies de données trouvées au passage, sans rapport avec le code :
-  `spa_-ATR.json` a une dernière caméra à **un seul keyframe** (le décalage n'a
-  alors aucun effet observable), et `spa_-init.json` a une dernière caméra avec
-  `camera_in = 1.0078` — **jamais activée**, puisque la sélection compare
-  `position < camera_in` et que la position ne dépasse pas 1.
-- Pas d'**annuler/refaire** : prévoir une pile de snapshots de l'état caméras (données petites, JSON) alimentée par un point d'entrée unique de modification.
-- Toute nouvelle méthode d'interpolation doit être **optionnelle** (mode legacy par défaut) pour ne pas modifier les vidéos existantes.
-- Visualiser les courbes d'interpolation hors jeu (matplotlib dans `tools/`) pour déboguer sans lancer AC.
+  Two data anomalies found along the way, unrelated to the code:
+  `spa_-ATR.json` has a last camera with **a single keyframe** (the shift has
+  no observable effect then), and `spa_-init.json` has a last camera with
+  `camera_in = 1.0078` — **never activated**, since the selection compares
+  `position < camera_in` and the position never exceeds 1.
+- No **undo/redo**: plan for a stack of camera state snapshots (small data, JSON) fed by a single modification entry point.
+- Any new interpolation method must be **optional** (legacy mode by default) so as not to modify existing videos.
+- Visualise the interpolation curves outside the game (matplotlib in `tools/`) to debug without launching AC.

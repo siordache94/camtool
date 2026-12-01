@@ -1,1391 +1,1351 @@
-# Où on en est
+# Where we stand
 
-> **À lire en premier en reprenant le projet.** Ce fichier bouge à chaque
-> avancée. Les règles et contraintes sont dans `CLAUDE.md`, le savoir accumulé
-> sur CamTool 2 dans `docs/legacy.md`.
+> **Read this first when picking the project back up.** This file changes with every
+> step forward. The rules and constraints are in `docs/project-notes.md`, the knowledge accumulated
+> about CamTool 2 in `docs/legacy.md`.
 
-## État des branches
+## Branch state
 
-| Branche | Rôle |
+| Branch | Role |
 |---|---|
-| `main` | **CamTool 3, et la seule branche de travail.** Tout y est intégré au fil de l'eau. |
-| `poc/lua` | Le POC qui a fondé la décision Lua. Conservée comme repère, figée. |
-| `develop`, `feature/*` | Antérieures au projet CamTool 3. |
+| `main` | **CamTool 3, and the only working branch.** Everything is integrated there as it goes. |
+| `poc/lua` | The POC that founded the Lua decision. Kept as a reference point, frozen. |
+| `develop`, `feature/*` | Predate the CamTool 3 project. |
 
-⚠️ **Ce tableau disait le contraire jusqu'ici** — « `main` : CamTool 2 en
-production » — et c'était faux depuis longtemps : `main` portait déjà plus de
-cent commits de CamTool 3 en local. Le correctif 2.x n'a plus de branche
-dédiée ; s'il en faut un, il part du dernier commit CamTool 2 de l'historique.
+⚠️ **Until now this table said the opposite** — "`main`: CamTool 2 in
+production" — and that had been wrong for a long time: `main` already carried
+more than a hundred CamTool 3 commits locally. The 2.x fix no longer has a
+dedicated branch; if one is needed, it starts from the last CamTool 2 commit
+in the history.
 
-Validation avant toute modification, depuis `apps/lua/CamTool3/` :
-`luajit tests/run.lua` (720 tests au dernier point). Le binaire n'est pas dans
-le `PATH` des sessions d'outillage : voir `CLAUDE.md`.
+Validation before any change, from `apps/lua/CamTool3/`:
+`luajit tests/run.lua` (720 tests at the last checkpoint). The binary is not
+on the tooling sessions' `PATH`: see `docs/project-notes.md`.
 
-## ✅ Décision actée : CamTool 3 sera une app Lua CSP
+## ✅ Settled decision: CamTool 3 will be a CSP Lua app
 
-Tranché par Théo après le POC (branche `poc/lua`, conservée comme repère). Le développement continue sur `main`, dans `apps/lua/CamTool3/`.
-**CamTool 2 reste en Python et continue d'être maintenu sur `main`** ; les
-sections Python de ce document restent valables pour les correctifs 2.x.
+Decided by Théo after the POC (branch `poc/lua`, kept as a reference point).
+Development continues on `main`, in `apps/lua/CamTool3/`. **CamTool 2 stays in
+Python and continues to be maintained on `main`**; the Python sections of this
+document remain valid for 2.x fixes.
 
-Ce que le POC a prouvé **en jeu**, et qui fonde la décision :
+What the POC proved **in game**, and what the decision rests on:
 
-- Les **6 appels DLL** ont un remplaçant Lua fonctionnel (voir le tableau plus
-  haut). L'objectif « zéro DLL » est atteint.
-- La brique centrale : placer la vue → capturer → rejouer la pose à l'identique.
-- Le **rejeu d'une vraie caméra utilisateur** de bout en bout : fichier lu,
-  migré, caméra sélectionnée par la position piste, paramètres interpolés,
-  caméra pilotée, voiture suivie.
-- Les **32 fichiers existants** se chargent : 566 caméras, 1768 valeurs de FOV,
-  aucune perte.
+- The **6 DLL calls** have a working Lua replacement (see the table above).
+  The "zero DLL" goal is met.
+- The central building block: place the view → capture → replay the pose
+  identically.
+- The **replay of a real user camera** end to end: file read, migrated, camera
+  selected by track position, parameters interpolated, camera driven, car
+  followed.
+- The **32 existing files** load: 566 cameras, 1768 FOV values, no loss.
 
-Et hors jeu : une boucle de test réelle (LuaJIT + runner maison), avec les trois
-interpolateurs confrontés point par point au vrai code Python.
+And outside the game: a real test loop (LuaJIT + in-house runner), with the
+three interpolators compared point by point against the real Python code.
 
-### Ce qui se teste maintenant hors jeu
+### What can now be tested outside the game
 
-La chaîne de lecture est sortie de `CamTool3.lua` : elle vit dans
-`core/playback.lua`, pure, sans `ac` ni CSP, entrées et sorties en nombres
-simples. L'app n'en garde que ce qui parle au jeu. `CamTool3.lua` passe de 1103
-à 875 lignes.
+The playback chain has moved out of `CamTool3.lua`: it lives in
+`core/playback.lua`, pure, with no `ac` or CSP, inputs and outputs as plain
+numbers. The app keeps only what talks to the game. `CamTool3.lua` goes from
+1103 to 875 lines.
 
-Ce que ça ouvre, et qui demandait un lancement d'AC jusqu'ici :
+What this opens up, which until now required launching AC:
 
-- **Un tour entier hors jeu** (`tests/lap.lua`), au choix à travers l'app et les
-  faux CSP, ou directement dans le core. La voiture suit le tracé **réellement
-  enregistré** dans le fichier caméra quand il y en a un — deux fichiers de
-  référence en portent un, donc les distances et les angles sont ceux du jeu.
-- **Golden master** (`tests/fixtures/playback_golden.lua`) : quatre scénarios
-  figés frame par frame. Sensibilité vérifiée : 1e-6 rad sur la visée fait
-  tomber les quatre. À regénérer **seulement** pour un changement de
-  comportement voulu, et à dire dans le commit.
-- **Rejeu de traces CamTool 2** (`tests/trace.lua`) : l'oracle. CamTool 2
-  enregistre en jeu ce qu'on lui donne et ce qu'il demande à la caméra ; le
-  rejeu redonne ces entrées à `core/playback` et mesure l'écart, paramètre par
-  paramètre. **Deux traces réelles sont commitées** (Silverstone `seb`,
-  le_lancone `lancia`) — voir les résultats plus bas.
-- **Balayage d'invariants** (`tests/sweep.lua`) : `inf`/`nan`, vecteur look non
-  unitaire, FOV hors bornes, distance de focus négative, caméra qui se
-  téléporte au milieu de son plan, caméra inatteignable. Les seuils sont des
-  ratios (un plan est fluide à n'importe quelle vitesse), stables de 600 à
-  10800 frames par tour. Chaque règle a son test de morsure : une règle qui ne
-  se déclenche jamais ne vaut rien.
+- **A whole lap outside the game** (`tests/lap.lua`), either through the app
+  and the fake CSP, or directly in the core. The car follows the trace
+  **actually recorded** in the camera file when there is one — two reference
+  files carry one, so the distances and angles are those of the game.
+- **Golden master** (`tests/fixtures/playback_golden.lua`): four scenarios
+  frozen frame by frame. Sensitivity checked: 1e-6 rad on the aim brings all
+  four down. Regenerate **only** for a deliberate behaviour change, and say so
+  in the commit.
+- **CamTool 2 trace replay** (`tests/trace.lua`): the oracle. CamTool 2
+  records in game what it is given and what it asks of the camera; the replay
+  feeds those inputs back to `core/playback` and measures the difference,
+  parameter by parameter. **Two real traces are committed** (Silverstone
+  `seb`, le_lancone `lancia`) — see the results below.
+- **Invariant sweep** (`tests/sweep.lua`): `inf`/`nan`, non-unit look vector,
+  FOV out of range, negative focus distance, camera teleporting mid-shot,
+  unreachable camera. The thresholds are ratios (a shot is smooth at any
+  speed), stable from 600 to 10800 frames per lap. Each rule has its bite
+  test: a rule that never fires is worth nothing.
 
-Rien de neuf trouvé dans les quatre fichiers de référence. **#23 est maintenant
-mesuré et plus seulement décrit** : la dernière caméra de `le_lancone` tient 54°
-de FOV là où elle devrait zoomer à 12°, et le correctif ne change que ça.
+Nothing new found in the four reference files. **#23 is now measured and no
+longer merely described**: the last camera of `le_lancone` holds 54° of FOV
+where it should zoom to 12°, and the fix changes only that.
 
-Ce que ça ne couvre toujours pas : l'image (flou, artefacts, UI).
+What this still does not cover: the image (blur, artefacts, UI).
 
-### Déjà porté et validé en jeu
+### Already ported and validated in game
 
-Migration des fichiers, sélection de la caméra par position piste, les trois
-interpolateurs, conventions d'angles, tracking avec anticipation (lead/lag),
-splines enregistrées, shake (rotation et offset), profondeur de champ avec
-autofocus, fonctionnement fenêtre fermée.
+File migration, camera selection by track position, the three interpolators,
+angle conventions, tracking with anticipation (lead/lag), recorded splines,
+shake (rotation and offset), depth of field with autofocus, running with the
+window closed.
 
-**Les caméras d'Assetto Corsa, y compris la sixième de la famille F1** :
-`steering wheel` et `cockpit` donnent bien deux vues différentes, alors que
-l'énumération du SDK s'arrête à la cinquième. Détail dans `docs/legacy.md`.
+**Assetto Corsa's cameras, including the sixth of the F1 family**:
+`steering wheel` and `cockpit` really do give two different views, whereas the
+SDK enumeration stops at the fifth. Details in `docs/legacy.md`.
 
-**La carte du circuit et les gestes du panneau** (validés par Théo sur Spa) :
-le tracé teinté caméra par caméra, la rotation qui remplit la bande, la
-hauteur bornée par la fenêtre, l'anneau de survol, le clic qui sélectionne la
-caméra, le bouton `map`, et le glissé de valeur avec sa zone morte, son
-curseur ↔ et son Échap.
+**The track map and the panel's gestures** (validated by Théo at Spa): the
+trace tinted camera by camera, the rotation that fills the strip, the height
+bounded by the window, the hover ring, the click that selects the camera, the
+`map` button, and the value drag with its dead zone, its ↔ cursor and its
+Escape.
 
-**Deux bugs que seul le jeu pouvait montrer**, tous deux maintenant épinglés
-par un test qui retombe si on les réintroduit :
+**Two bugs only the game could show**, both now pinned by a test that fails if
+they are reintroduced:
 
-- **Le clic sur la carte tombait à côté.** Il était mesuré avec `ui.mousePos()`
-  (coordonnées écran, soumises à l'échelle de l'UI) alors que le tracé est
-  dessiné depuis `ui.getCursor()`. Deux règles différentes. Corrigé en mesurant
-  contre l'origine du dessin — et rendu **visible** : l'anneau de survol est le
-  même calcul que le clic, donc un désaccord se voit avant de cliquer.
-- **Le glissé n'avançait que d'un pas.** Piège ImGui, désormais règle dure dans
-  `CLAUDE.md` : `##` hache tout le libellé, seul `###` isole l'identité. La
-  partie visible du bouton de valeur *étant* la valeur, elle changeait
-  l'identité au premier pas et ImGui lâchait l'élément actif.
+- **Clicks on the map landed off target.** They were measured with
+  `ui.mousePos()` (screen coordinates, subject to the UI scale) whereas the
+  trace is drawn from `ui.getCursor()`. Two different rules. Fixed by
+  measuring against the draw origin — and made **visible**: the hover ring is
+  the same computation as the click, so a mismatch shows before you click.
+- **The drag advanced only one step.** ImGui trap, now a hard rule in
+  `docs/project-notes.md`: `##` hashes the whole label, only `###` isolates the identity.
+  The visible part of the value button *being* the value, it changed the
+  identity on the first step and ImGui released the active item.
 
-**Issues traitées** : **#16** (glissement à l'activation) et **#23** (dernière
-caméra figée) ont leur cause identifiée, confirmée en jeu, et un correctif
-disponible derrière une case à cocher. **#20** (stuttering) ne se reproduit pas
-en Lua. **#25** et **#37** ont des éléments concrets dans `docs/legacy.md`.
-**#38** n'a pas pu être reproduit.
+**Issues addressed**: **#16** (drift on activation) and **#23** (last camera
+frozen) have their cause identified, confirmed in game, and a fix available
+behind a checkbox. **#20** (stuttering) does not reproduce in Lua. **#25** and
+**#37** have concrete material in `docs/legacy.md`. **#38** could not be
+reproduced.
 
-## 🎮 Pas encore confirmé en jeu — à tester
+## 🎮 Not yet confirmed in game — to test
 
-Le panneau tourne et Théo y travaille : ce qui suit n'est plus « jamais vu »,
-c'est **jamais vérifié**. Écrit, testé hors jeu, commité, mais personne n'a
-regardé si le résultat est le bon. À reprendre dans l'ordre ; ce qui casse en
-premier casse probablement le reste.
+The panel runs and Théo works on it: what follows is no longer "never seen",
+it is **never verified**. Written, tested outside the game, committed, but
+nobody has looked at whether the result is the right one. Work through it in
+order; whatever breaks first probably breaks the rest.
 
-**Avant tout : copier `apps/python/CamTool_2/data/` ailleurs.** Les garde-fous
-sont testés, mais c'est la première fois que ce code écrit, et ça ne coûte
-rien.
+**First of all: copy `apps/python/CamTool_2/data/` somewhere else.** The guard
+rails are tested, but this is the first time this code writes, and it costs
+nothing.
 
-| # | Quoi | Comment savoir que c'est bon |
+| # | What | How to know it is right |
 |---|---|---|
-| 1 | Shake et profondeur de champ | Rejouer deux fois le même passage : le tremblement doit être **identique**. DOF : une caméra en `Autofocus`, la distance suit la voiture. Réserve : le DOF exige **YEBIS** actif dans CSP. |
-| 2 | Courbes de FOV | Un zoom doit maintenant suivre la même courbe que CamTool 2 — c'est le correctif de l'espace d'interpolation. Comparer à l'œil sur le même passage. |
-| 3 | Autofocus respecté | Une caméra avec `AF` éteint ne doit plus faire le point sur la voiture (24 caméras sur 589 sont dans ce cas). |
-| 4 | Panneau ATR, lecture | Losanges à trois états, unités, colonnes alignées. Les deux bandes sont vues et fonctionnent. |
-| 5 | Panneau ATR, unités | Le glissé et les flèches sont confirmés ; les unités ne le sont pas. **Taper `35` dans `FOV` doit donner `35.00 deg`**, et pareil sur `PITCH` (degrés → radians) et `STR PITCH` (pourcent → 0..1). |
-| 6 | Ctrl / Shift | Quatre fois plus fin, quatre fois plus gros. Sauf sur `FOV` et `Focus point`, où c'est normal qu'ils ne fassent rien. |
-| 7 | Annuler / refaire | Boutons et Ctrl+Z / Ctrl+Y, y compris sur les ajouts de caméras et de keyframes. |
-| 8 | `+` / `−` | Un keyframe naît **à la tête de lecture** et se sélectionne seul. `−` refuse le dernier keyframe d'une caméra et la dernière caméra d'un fichier. |
-| 9 | `Reset` | Le **premier** clic prévient seulement. |
-| 10 | Section SPLINE | Apparaît avec le nombre de points sur Silverstone `seb`, disparaît sur une caméra sans tracé. |
-| 11 | **Sauvegarde** | Écrit dans `apps/lua/CamTool3/data/`, **jamais** dans celui de CamTool 2. Vérifier que le fichier d'origine n'a pas changé de date. Recharger doit retrouver les modifications. |
-| 12 | **Caméras AC** | Sur `le_lancone`, la caméra 5 demande la vue **volant**. CamTool 3 doit passer la main : la vue devient celle d'AC, et revient quand la caméra suivante reprend. Onze caméras de référence sont dans ce cas. |
-| 13 | Session autonome | Ouvrir **seulement** la fenêtre ATR et travailler sans jamais ouvrir le panneau de sondes. |
-| 14 | **Barre d'actions** | Rétrécir la fenêtre : les boutons doivent **passer à la ligne**, jamais sortir par la droite. Tous restent cliquables. |
-| 15 | **Bande de piste** | Le ruban sous les bandes numérotées : une teinte par caméra, les losanges de la caméra éditée, la tête de lecture. Cliquer une portion sélectionne sa caméra — et **ne doit rien déplacer** —, cliquer un losange sélectionne le keyframe. |
-| 16 | **Poignée de `camera_in`** | La caméra sélectionnée porte une poignée (point sur la carte, trait sur le ruban). La glisser déplace son début. Elle doit **buter** sur les caméras voisines. Un `Undo` annule **tout le glissé**, pas une frame. |
-| 17 | `STARTING POINT` | Ses flèches, son glissé et sa saisie marchent **enfin** — ils ne faisaient rien jusqu'ici. Un pas ≈ 5 m. |
-| 18 | **Infobulles** | Rester sur une valeur : la phrase apparaît après un instant. Elles **ne marchaient pas du tout** — le panneau reconstruisait la ligne et laissait la phrase en route. |
-| 19b | **Relâcher puis voler** | `Take camera` sur une caméra, `Release camera`, puis voler ailleurs : `X`, `Y`, `Z` doivent **suivre la vue**, pas rester figés sur le plan qu'on vient de quitter. La tête de lecture doit continuer à suivre le replay, et **aucun** segment du ruban ne doit rester pâle. |
-| 19 | **Champs en caméra libre** | Voler en caméra libre : `X`, `Y`, `Z`, `PITCH`, `HEADING`, `FOV` doivent afficher la valeur **en gris**, et le losange l'épingler telle quelle. `ROLL` et `FOCUS POINT` restent à `--`, c'est voulu. |
-| 20 | **Créer un fichier** | Session neuve, **double-clic sur « no file »**, taper un nom, Entrée. Puis `+cam` doit marcher. Le fichier doit apparaître dans la liste avec le préfixe de la piste. |
-| 21 | **Sauver sous un nom** | Fichier d'ATR chargé, **double-clic sur son nom** : le champ doit s'ouvrir **et rester ouvert** (il se refermait aussitôt). Taper, Entrée. L'original ne doit pas changer de date. |
-| 22 | **Raccourcis** | Par défaut **aucune touche**. Voler en caméra libre aux flèches ne doit plus rien déplacer dans le panneau. Affecter une touche dans `?` → SHORTCUTS : elle parcourt les keyframes ou les caméras, la tête de lecture suit, et aux extrémités ça s'arrête. Les anciennes entrées `camtool3/Next keyframe` et les variantes Maj restent dans `controls.ini` et ne doivent rien faire. |
-| 23 | **Le piège du clavier** | **Taper une valeur ou nommer une caméra, avec Espace et les flèches** : ça doit écrire et déplacer le curseur, jamais piloter le panneau. |
-| 24 | **Réaffecter une touche** | Panneau `?` → SHORTCUTS → changer une touche, vérifier qu'elle prend effet et qu'elle survit à un redémarrage (elle est dans `controls.ini`). |
-| 25 | **Indicateur ▶ / ⏸** | Mettre le replay en pause **depuis la barre d'AC** : l'icône doit suivre. Elle ne doit pas clignoter au ralenti. |
-| 26 | **Annuler un geste** | **Clic droit** pendant un glissé remet la valeur de départ. **Cliquer ailleurs** abandonne une saisie. Échap ne doit **plus rien** faire dans le panneau — il quitte le replay, comme toujours. |
-| 27 | **Ruban, édition** | **Clic droit** sur un segment : ajouter une caméra ici, supprimer celle-ci. Glisser la poignée = **une** entrée d'`Undo`. Un losange ne doit **pas** bouger. |
-| 28 | **Nom suggéré** | Double-clic sur une caméra sans nom, sur une portion nommée du circuit : le champ s'ouvre **prérempli** (« Les Combes »). Sur une portion sans nom : champ vide. Taper efface la suggestion. |
-| 29 | **Carte à l'endroit** | Un virage pris à gauche doit pencher à gauche sur la carte. La carte était en miroir. |
-| 30 | **Règle = amener la voiture** | Cliquer **la règle** doit déplacer le replay à cet endroit précis, **sur le tour le plus proche** et pas au premier. Le son ne doit pas claquer. |
-| 31 | **Amener, cas limite** | Cliquer une portion que le replay n'a jamais jouée : la voiture se place au plus proche et le panneau **dit** que le passage n'existe pas. Pas de saut silencieux ailleurs. |
-| 32 | **Sonde replay + amener** | Activer le pilotage de replay du panneau de sondes, puis cliquer la règle : le saut doit tenir, et la sonde ne doit pas ramener le replay en arrière à la frame suivante. |
-| 33 | **Noms sur le ruban** | Le segment porte le nom, ou le numéro, ou rien s'il est trop fin — mais celui sous la souris parle toujours. **Double-clic** pour renommer, Entrée valide, Échap abandonne, `Undo` reprend. |
-| 33b | **Renommer une caméra** | Double-clic sur un segment : le champ doit s'ouvrir **avec le curseur dedans** — taper doit écrire tout de suite. Cliquer ailleurs le referme, y compris sur une caméra qui n'avait aucun nom. |
-| 33c | **Nom de fichier** | Le bandeau du haut n'affiche que le nom (`theo`), sans `spa_-` ni `.json`. Double-clic, taper `theo`, Entrée : le fichier apparaît **sélectionné**, sans toucher aux flèches. Retaper `spa_-theo.json` en entier doit donner le même fichier, pas un doublon. |
-| 33d | **Créer en partant de rien** | Session neuve, replay lancé, **`+cam` directement** : une caméra doit naître et le bandeau dire « unsaved set ». `Save` doit alors **ouvrir le champ de nom**, pas refuser. |
-| 33e | **Plus d'infobulles** | Survoler n'importe quoi : **aucune bulle** ne doit apparaître. La phrase et les gestes sont dans la ligne du bas. |
-| 33f | **Bouton `keys`** | À côté du `?`. Il ouvre les affectations seules ; ouvrir l'un doit refermer l'autre. |
-| 33g | **Numéros et noms** | Les segments ne portent que des **chiffres**, jamais un nom, même quand un nom tiendrait. Survoler un segment **ou un point du tracé** : la ligne du bas dit « Camera 4 — Fagnes ». Un segment trop fin pour un chiffre reste visible et se nomme au survol. |
-| 33h | **Charger par-dessus du non sauvé** | Faire une modification, puis cliquer le nom de fichier : le bouton doit devenir `lose changes? …` et **ne rien charger**. Un second clic charge. Passer la souris sur le ruban entre les deux ne doit **pas** annuler la question. Sans modification en cours, aucune question. |
-| 33i | **#16, caractériser** | Pas une vérification : une **mesure**. Prendre la caméra dix fois de suite en notant à chaque essai la caméra AC active avant, si le replay tournait, l'erreur de relecture du panneau de sondes, et glissement oui/non. Le tableau vaut mieux que n'importe quelle relecture de code — voir la section #16. |
-| 34 | Légende `?` | Rester sur une valeur : la bulle apparaît après un instant. La ligne du bas nomme ce qui est sous le curseur, tout de suite. Le `?` ouvre la légende. |
-| 35 | **La règle** | Le bandeau du haut se distingue du reste au premier coup d'œil. Les distances sont lisibles et ne se chevauchent pas ; **redimensionner la fenêtre** doit en ajouter ou en retirer, jamais les entasser. Sur Spa, « Kemmel Straight » et « Eau Rouge » doivent s'afficher à leur place. |
-| 36 | **Scrub** | Presser la règle et **glisser sans lâcher** : l'image doit suivre la main, un peu en retard mais en continu, sans à-coup ni saut en arrière. Au relâchement, la voiture se pose **exactement** où le trait a été lâché. |
-| 37 | **Le son pendant un scrub** | Le son se coupe **au début** du glissé et revient **une fois** à la fin — pas de hachis, pas de retour du son au milieu du geste. |
-| 38 | **Curseurs des deux zones** | Le pointeur change de forme au-dessus de la règle (flèche horizontale) et au-dessus des segments (main). La ligne de statut dit deux choses différentes selon la zone. |
-| 39 | **Sélection sans déplacement** | Cliquer un segment pendant que le replay tourne : la caméra change dans le panneau et **l'image ne bouge pas**. Même chose sur la carte. Avec Maj aussi : Maj ne doit plus rien changer. |
-| 40 | **Circuit sans `sections.ini`** | Sur un circuit ou un layout mod qui n'en a pas, la règle doit montrer les distances seules, sans erreur ni trou dans le panneau. |
+| 1 | Shake and depth of field | Replay the same passage twice: the shake must be **identical**. DOF: a camera in `Autofocus`, the distance follows the car. Caveat: DOF requires **YEBIS** active in CSP. |
+| 2 | FOV curves | A zoom should now follow the same curve as CamTool 2 — that is the interpolation-space fix. Compare by eye on the same passage. |
+| 3 | Autofocus respected | A camera with `AF` off must no longer focus on the car (24 cameras out of 589 are in this case). |
+| 4 | ATR panel, display | Diamonds with three states, units, aligned columns. Both strips have been seen and work. |
+| 5 | ATR panel, units | The drag and the arrows are confirmed; the units are not. **Typing `35` into `FOV` must give `35.00 deg`**, and likewise on `PITCH` (degrees → radians) and `STR PITCH` (percent → 0..1). |
+| 6 | Ctrl / Shift | Four times finer, four times bigger. Except on `FOV` and `Focus point`, where it is normal for them to do nothing. |
+| 7 | Undo / redo | Buttons and Ctrl+Z / Ctrl+Y, including on camera and keyframe additions. |
+| 8 | `+` / `−` | A keyframe is born **at the playhead** and selects itself. `−` refuses the last keyframe of a camera and the last camera of a file. |
+| 9 | `Reset` | The **first** click only warns. |
+| 10 | SPLINE section | Appears with the number of points on Silverstone `seb`, disappears on a camera without a trace. |
+| 11 | **Save** | Writes into `apps/lua/CamTool3/data/`, **never** into CamTool 2's. Check that the original file's date has not changed. Reloading must find the changes again. |
+| 12 | **AC cameras** | On `le_lancone`, camera 5 asks for the **steering wheel** view. CamTool 3 must hand over: the view becomes AC's, and returns when the next camera takes over. Eleven reference cameras are in this case. |
+| 13 | Standalone session | Open **only** the ATR window and work without ever opening the probe panel. |
+| 14 | **Action bar** | Shrink the window: the buttons must **wrap**, never run off to the right. All remain clickable. |
+| 15 | **Track strip** | The ribbon under the numbered strips: one tint per camera, the diamonds of the edited camera, the playhead. Clicking a portion selects its camera — and **must not move anything** — while clicking a diamond selects the keyframe. |
+| 16 | **`camera_in` handle** | The selected camera carries a handle (dot on the map, line on the ribbon). Dragging it moves its start. It must **bump** against neighbouring cameras. One `Undo` undoes **the whole drag**, not one frame. |
+| 17 | `STARTING POINT` | Its arrows, its drag and its typing work **at last** — they did nothing until now. One step ≈ 5 m. |
+| 18 | **Tooltips** | Hover over a value: the sentence appears after a moment. They **did not work at all** — the panel rebuilt the line and left the sentence along the way. |
+| 19b | **Release then fly** | `Take camera` on a camera, `Release camera`, then fly elsewhere: `X`, `Y`, `Z` must **follow the view**, not stay frozen on the shot just left. The playhead must keep following the replay, and **no** segment of the ribbon must stay pale. |
+| 19 | **Fields in free camera** | Fly in free camera: `X`, `Y`, `Z`, `PITCH`, `HEADING`, `FOV` must display the value **in grey**, and the diamond pin it as is. `ROLL` and `FOCUS POINT` stay at `--`, by design. |
+| 20 | **Create a file** | New session, **double-click on "no file"**, type a name, Enter. Then `+cam` must work. The file must appear in the list with the track prefix. |
+| 21 | **Save under a name** | ATR file loaded, **double-click on its name**: the field must open **and stay open** (it closed again immediately). Type, Enter. The original must not change date. |
+| 22 | **Shortcuts** | By default **no key**. Flying in free camera with the arrows must no longer move anything in the panel. Assign a key in `?` → SHORTCUTS: it steps through keyframes or cameras, the playhead follows, and at the ends it stops. The old `camtool3/Next keyframe` entries and the Shift variants stay in `controls.ini` and must do nothing. |
+| 23 | **The keyboard trap** | **Typing a value or naming a camera, with Space and the arrows**: it must write and move the cursor, never drive the panel. |
+| 24 | **Reassign a key** | Panel `?` → SHORTCUTS → change a key, check that it takes effect and that it survives a restart (it is in `controls.ini`). |
+| 25 | **▶ / ⏸ indicator** | Pause the replay **from the AC bar**: the icon must follow. It must not blink in slow motion. |
+| 26 | **Cancel a gesture** | **Right click** during a drag restores the starting value. **Clicking elsewhere** abandons an entry. Escape must **no longer do anything** in the panel — it exits the replay, as always. |
+| 27 | **Ribbon, editing** | **Right click** on a segment: add a camera here, delete this one. Dragging the handle = **one** `Undo` entry. A diamond must **not** move. |
+| 28 | **Suggested name** | Double-click a camera without a name, on a named portion of the track: the field opens **pre-filled** ("Les Combes"). On a portion without a name: empty field. Typing clears the suggestion. |
+| 29 | **Map the right way up** | A corner taken to the left must bend left on the map. The map was mirrored. |
+| 30 | **Ruler = bring the car** | Clicking **the ruler** must move the replay to that precise spot, **on the nearest lap** and not the first. The sound must not crackle. |
+| 31 | **Bring, edge case** | Click a portion the replay has never played: the car goes to the nearest spot and the panel **says** that passage does not exist. No silent jump elsewhere. |
+| 32 | **Replay probe + bring** | Enable the probe panel's replay driving, then click the ruler: the jump must hold, and the probe must not pull the replay back on the next frame. |
+| 33 | **Names on the ribbon** | The segment carries the name, or the number, or nothing if it is too thin — but the one under the mouse always speaks. **Double-click** to rename, Enter confirms, Escape abandons, `Undo` takes over. |
+| 33b | **Rename a camera** | Double-click a segment: the field must open **with the cursor inside** — typing must write straight away. Clicking elsewhere closes it, including on a camera that had no name at all. |
+| 33c | **File name** | The top bar shows only the name (`theo`), without `spa_-` or `.json`. Double-click, type `theo`, Enter: the file appears **selected**, without touching the arrows. Retyping `spa_-theo.json` in full must give the same file, not a duplicate. |
+| 33d | **Create from nothing** | New session, replay running, **`+cam` straight away**: a camera must be born and the bar must say "unsaved set". `Save` must then **open the name field**, not refuse. |
+| 33e | **No more tooltips** | Hover anything: **no bubble** must appear. The sentence and the gestures are in the bottom line. |
+| 33f | **`keys` button** | Next to `?`. It opens the bindings alone; opening one must close the other. |
+| 33g | **Numbers and names** | Segments carry only **digits**, never a name, even when a name would fit. Hovering a segment **or a point of the trace**: the bottom line says "Camera 4 — Fagnes". A segment too thin for a digit stays visible and names itself on hover. |
+| 33h | **Load over unsaved work** | Make a change, then click the file name: the button must become `lose changes? …` and **load nothing**. A second click loads. Moving the mouse over the ribbon in between must **not** cancel the question. With no change pending, no question. |
+| 33i | **#16, characterise** | Not a check: a **measurement**. Take the camera ten times in a row, noting on each attempt the AC camera active before, whether the replay was running, the probe panel's readback error, and drift yes/no. The table is worth more than any code reread — see the #16 section. |
+| 34 | Legend `?` | Hover over a value: the bubble appears after a moment. The bottom line names what is under the cursor, immediately. `?` opens the legend. |
+| 35 | **The ruler** | The top bar stands out from the rest at a glance. The distances are legible and do not overlap; **resizing the window** must add or remove them, never pile them up. At Spa, "Kemmel Straight" and "Eau Rouge" must appear in their place. |
+| 36 | **Scrub** | Press the ruler and **drag without letting go**: the image must follow the hand, a little behind but continuously, with no jerk or jump back. On release, the car settles **exactly** where the line was let go. |
+| 37 | **Sound during a scrub** | The sound cuts **at the start** of the drag and comes back **once** at the end — no chopping, no sound return mid-gesture. |
+| 38 | **Cursors of the two zones** | The pointer changes shape over the ruler (horizontal arrow) and over the segments (hand). The status line says two different things depending on the zone. |
+| 39 | **Selection without moving** | Click a segment while the replay runs: the camera changes in the panel and **the image does not move**. Same on the map. With Shift too: Shift must no longer change anything. |
+| 40 | **Track without `sections.ini`** | On a track or mod layout without one, the ruler must show the distances alone, with no error and no hole in the panel. |
 
-**Ajouté depuis l'audit des écarts avec CamTool 2 (septembre 2026)** — une
-session suffit, dans cet ordre :
+**Added since the gap audit against CamTool 2 (September 2026)** — one session
+is enough, in this order:
 
-| # | Quoi | Comment savoir que c'est bon |
+| # | What | How to know it is right |
 |---|---|---|
-| 41 | **Mouse look — les touches** | Sonde « 9. Modifier keys » : la ligne `bindings:` passe à `true` avec Alt, Shift et Ctrl, **y compris Shift quand Alt est déjà enfoncé**. Sinon `ac.ControlButton` refuse un modificateur seul : le dire, on lira les touches en direct. |
-| 42 | Mouse look, caméra libre | F7, rien de pris : Alt + clic gauche + mouvement tourne la caméra en douceur et elle finit sur son élan ; Alt + Shift / Ctrl zoome. Souris à droite = tourne à droite. *(Validé une première fois par Théo.)* |
-| 43 | Mouse look, caméra tenue | Alt tourne la caméra **sans la déplacer** ; relâché, le plan revient en ~2 s. Le flou à Alt est normal (mise au point à 300 m, comme CamTool 2 ; noté dans les idées). Alt + clic sur un champ ne tourne rien. |
-| 44 | **`MIX` et `EXTRA CAR`** | `EXTRA CAR` affiche `--` au départ ; la flèche droite donne le **nom** du pilote devant. `MIX` 50 % vise entre les deux, 100 % cadre l'extra car. Revenir sur la voiture active remet `--`. Les flèches d'`ACTIVE CAR` changent la voiture suivie par le replay. |
-| 45 | **Caméras de stand** | Une voiture qui entre aux stands : la vue bascule sur une caméra `PIT ONLY` et revient à la sortie ; au passage de la ligne dans la voie des stands, d'une caméra de stand à l'autre. |
-| 46 | **Bouton `pit`** | Il montre les caméras de stand au ruban et à la carte. Cocher `PIT ONLY` sur une caméra la garde visible (la vue passe à `[pit]`). `+cam` dans cette vue crée une caméra de stand. |
-| 47 | **Fondu du son** | Caméra tenue, à chaque coupe (et changement de voiture suivie) : le son repart de zéro et revient en une demi-seconde. Rien quand la caméra n'est pas tenue. |
-| 48 | `Free camera` | Le bouton apparaît hors caméra libre et bascule AC en F7 ; il disparaît caméra tenue ou déjà en libre. |
-| 49 | **Load on startup** | Relancer AC sur la même piste, ouvrir le panneau : le dernier fichier se rouvre seul. Case dans `keys` pour l'éteindre, et elle reste éteinte au redémarrage. |
-| 50 | **`Delete`** | Sur un fichier CamTool 3 : deux clics, et il arrive dans la **Corbeille de Windows**. Jamais proposé sur un fichier CamTool 2. |
-| 51 | **Touches de CamTool 2** | Affecter « Take the camera » : fenêtre fermée, elle charge un fichier et prend la caméra ; ré-appuyée, fichier suivant. « Load file 2 » charge le deuxième ; avec du non sauvé, il faut deux appuis. « Release the camera » lâche. |
-| 52 | ✅ **F1…F7 relâchent** — *validé en jeu par Théo* | `Take camera` depuis F1 ou F3 : la caméra est prise **et reste prise** (elle clignotait). Puis F1, F2, F3, F5, F6 ou F7 : CamTool lâche, la vue d'AC revient, et la ligne de statut le dit. Une caméra `AC CAMERA` (volant, cockpit) ne doit **pas** faire lâcher. |
-| 53 | **Enregistrer un chemin** | Caméra libre, replay en lecture : `Record path`, voler, `Stop` ; la caméra suit ensuite ce trajet. Un seul `Undo` retire tout. Dans `keys`, `Track path` avec une caméra qui suit la voiture s'arrête seul à la ligne. |
-| 54 | **Mode temps** | Bouton `time` : en-tête et règle en secondes, `STARTING POINT` en secondes. `+cam` à deux instants, prendre la caméra : les coupes tombent à ces instants, où que soit la voiture. Cliquer la règle saute directement à l'instant. |
-| 55 | `OFFSET ALONG` | Sur une caméra à chemin : affiché en mètres, 5 m par clic (il sautait d'un quart de tour). |
-| 56 | Voiture déconnectée | Replay en ligne, suivre un pilote qui quitte la session : le replay passe sur la voiture 0, le log dit `car N disconnected: following car 0`. |
+| 41 | **Mouse look — the keys** | Probe "9. Modifier keys": the `bindings:` line goes to `true` with Alt, Shift and Ctrl, **including Shift when Alt is already held**. Otherwise `ac.ControlButton` refuses a modifier alone: say so, we will read the keys directly. |
+| 42 | Mouse look, free camera | F7, nothing taken: Alt + left click + movement turns the camera smoothly and it ends on its momentum; Alt + Shift / Ctrl zooms. Mouse to the right = turns right. *(Validated once by Théo.)* |
+| 43 | Mouse look, camera held | Alt turns the camera **without moving it**; released, the shot returns in ~2 s. The blur on Alt is normal (focus at 300 m, like CamTool 2; noted in the ideas). Alt + click on a field turns nothing. |
+| 44 | **`MIX` and `EXTRA CAR`** | `EXTRA CAR` shows `--` to start; the right arrow gives the **name** of the driver ahead. `MIX` 50 % aims between the two, 100 % frames the extra car. Going back to the active car restores `--`. The `ACTIVE CAR` arrows change the car the replay follows. |
+| 45 | **Pit cameras** | A car entering the pits: the view switches to a `PIT ONLY` camera and returns on exit; when crossing the line in the pit lane, from one pit camera to another. |
+| 46 | **`pit` button** | It shows the pit cameras on the ribbon and the map. Ticking `PIT ONLY` on a camera keeps it visible (the view goes to `[pit]`). `+cam` in this view creates a pit camera. |
+| 47 | **Sound fade** | Camera held, at each cut (and change of followed car): the sound starts from zero and comes back in half a second. Nothing when the camera is not held. |
+| 48 | `Free camera` | The button appears outside free camera and switches AC to F7; it disappears when a camera is held or already free. |
+| 49 | **Load on startup** | Restart AC on the same track, open the panel: the last file reopens by itself. A checkbox in `keys` to turn it off, and it stays off across restarts. |
+| 50 | **`Delete`** | On a CamTool 3 file: two clicks, and it lands in the **Windows Recycle Bin**. Never offered on a CamTool 2 file. |
+| 51 | **CamTool 2 keys** | Assign "Take the camera": window closed, it loads a file and takes the camera; pressed again, next file. "Load file 2" loads the second; with unsaved work, two presses are needed. "Release the camera" releases. |
+| 52 | ✅ **F1…F7 release** — *validated in game by Théo* | `Take camera` from F1 or F3: the camera is taken **and stays taken** (it was flickering). Then F1, F2, F3, F5, F6 or F7: CamTool releases, AC's view comes back, and the status line says so. An `AC CAMERA` (steering wheel, cockpit) must **not** cause a release. |
+| 53 | **Record a path** | Free camera, replay playing: `Record path`, fly, `Stop`; the camera then follows that path. A single `Undo` removes everything. In `keys`, `Track path` with a camera following the car stops by itself at the line. |
+| 54 | **Time mode** | `time` button: header and ruler in seconds, `STARTING POINT` in seconds. `+cam` at two instants, take the camera: the cuts fall at those instants, wherever the car is. Clicking the ruler jumps straight to the instant. |
+| 55 | `OFFSET ALONG` | On a camera with a path: shown in metres, 5 m per click (it used to jump a quarter turn). |
+| 56 | Car disconnected | Replay online, following a driver who leaves the session: the replay switches to car 0, the log says `car N disconnected: following car 0`. |
 
-## ⏳ En attente de Théo
+## ⏳ Waiting on Théo
 
-Ce qui demande le jeu et n'est pas dans la checklist ci-dessus.
+What needs the game and is not in the checklist above.
 
-### Une trace qui contienne la dernière caméra (#23)
+### A trace that contains the last camera (#23)
 
-Deux traces sont faites — Silverstone `seb` et le_lancone `lancia`, 7200
-frames chacune. **Ce qu'elles ont donné est plus bas.**
+Two traces are done — Silverstone `seb` and le_lancone `lancia`, 7200 frames
+each. **What they gave is below.**
 
-Il manque le scénario #23 : le_lancone fait 7,3 km, et deux minutes de replay
-ne couvrent que le **premier tiers** du tour. L'enregistrement s'arrête donc
-bien avant la ligne, et la dernière caméra — celle qui porte #23 — n'y est
-jamais active. Pour l'attraper : **positionner le replay juste avant la ligne
-d'arrivée** avant d'activer l'app.
+Scenario #23 is missing: le_lancone is 7.3 km, and two minutes of replay only
+cover the **first third** of the lap. The recording therefore stops well
+before the line, and the last camera — the one carrying #23 — is never active
+in it. To catch it: **position the replay just before the finish line** before
+enabling the app.
 
-Marche à suivre, depuis `apps/lua/CamTool3/` :
+Procedure, from `apps/lua/CamTool3/`:
 
-1. `"dev_record_trace": true` dans `apps/python/CamTool_2/settings.json`
-   (`load_settings` remplace tout le dictionnaire, donc le défaut de
-   `Settings.__init__` ne suffit pas — piège réel, documenté et contourné).
-2. Jouer le replay, app **activée**. Arrêt automatique à deux minutes.
+1. `"dev_record_trace": true` in `apps/python/CamTool_2/settings.json`
+   (`load_settings` replaces the whole dictionary, so the `Settings.__init__`
+   default is not enough — a real trap, documented and worked around).
+2. Play the replay, app **enabled**. Automatic stop after two minutes.
 3. `python tools/trace_to_lua.py <trace>.jsonl tests/fixtures/trace_<nom>.lua N`
-4. Ajouter l'entrée à `RECORDINGS` dans `tests/test_trace_replay.lua`.
+4. Add the entry to `RECORDINGS` in `tests/test_trace_replay.lua`.
 
-## 🎯 Ce que les traces ont dit
+## 🎯 What the traces said
 
-Deux sessions, 7200 frames chacune, comparaison de ce que chaque côté demande à
-la caméra. État après corrections :
+Two sessions, 7200 frames each, comparing what each side asks of the camera.
+State after fixes:
 
-| mesure | Silverstone `seb` | le_lancone `lancia` |
+| measurement | Silverstone `seb` | le_lancone `lancia` |
 |---|---|---|
-| position | 2,3 × 10⁻¹³ m | **0** |
-| sélection de caméra | 0 / 7200 | 0 / 7200 |
-| FOV | 7,1 × 10⁻¹⁵ ° | 7,1 × 10⁻¹⁵ ° |
-| focus | 6,4 × 10⁻⁶ m | 464 m (frame 0) |
-| tangage | 0,014 rad | 8,6 × 10⁻¹² rad |
-| roulis | 9,9 × 10⁻⁷ rad | 0 |
-| cap | 0,130 rad | 0,354 rad (3 frames) |
+| position | 2.3 × 10⁻¹³ m | **0** |
+| camera selection | 0 / 7200 | 0 / 7200 |
+| FOV | 7.1 × 10⁻¹⁵ ° | 7.1 × 10⁻¹⁵ ° |
+| focus | 6.4 × 10⁻⁶ m | 464 m (frame 0) |
+| pitch | 0.014 rad | 8.6 × 10⁻¹² rad |
+| roll | 9.9 × 10⁻⁷ rad | 0 |
+| heading | 0.130 rad | 0.354 rad (3 frames) |
 
-**#16 confirmé en session réelle** : avec `legacyZeroFill` désactivé, le cap
-part à 1,56 rad sur les premières frames puis colle ; activé, l'écart tombe à
-0,13. Le diagnostic tenait.
+**#16 confirmed in a real session**: with `legacyZeroFill` disabled, the
+heading starts at 1.56 rad on the first frames then sticks; enabled, the error
+drops to 0.13. The diagnosis held.
 
-**Trois défauts trouvés et corrigés**, tous invisibles sans oracle :
+**Three defects found and fixed**, all invisible without an oracle:
 
-- **FOV interpolé dans le mauvais espace.** CamTool 2 interpole la forme
-  stockée `1/(fov+15)` et convertit après ; le portage convertissait à la
-  migration. Jusqu'à **3,6° d'écart sur un 25°**, égal aux keyframes et
-  divergent entre les deux. Corrigé dans `core/evaluate`.
-- **Autofocus actif partout.** `camera_use_tracking_point` vaut 0 ou 1 et
-  **0 est vrai en Lua** — 24 caméras sur 589 concernées. Corrigé via
-  `data.isOn`.
-- **Porte de refocalisation et distance tenue.** CamTool 2 interroge la porte
-  avec le cap de la frame **précédente** (`ctt` met le cap en cache, que
-  `set_rotation` ne vide pas) et avec la visée *brute*, normalisée sur la
-  branche du cap. Et quand il tient, il tient ce que la caméra a réellement,
-  pas la dernière valeur qu'il a calculée. Le focus passe de 500 m à 6 × 10⁻⁶.
+- **FOV interpolated in the wrong space.** CamTool 2 interpolates the stored
+  shape `1/(fov+15)` and converts afterwards; the port converted at migration
+  time. Up to **3.6° of difference on a 25°**, equal at the keyframes and
+  diverging in between. Fixed in `core/evaluate`.
+- **Autofocus on everywhere.** `camera_use_tracking_point` is 0 or 1 and **0
+  is true in Lua** — 24 cameras out of 589 affected. Fixed via `data.isOn`.
+- **Refocus gate and held distance.** CamTool 2 queries the gate with the
+  **previous** frame's heading (`ctt` caches the heading, which `set_rotation`
+  does not clear) and with the *raw* aim, normalised on the heading branch.
+  And when it holds, it holds what the camera actually has, not the last value
+  it computed. The focus goes from 500 m to 6 × 10⁻⁶.
 
-**Ce qui reste n'est pas du portage, c'est l'état d'avant la trace :**
+**What remains is not porting, it is the state before the trace:**
 
-- La **phase du shake** (0,13 rad sur Silverstone). L'horloge de repli de
-  CamTool 2 cumule `dt` depuis le démarrage de l'app ; une trace qui commence
-  en cours de session ne peut pas la reconstituer. Les caméras sans shake sont
-  à zéro exactement.
-- Le **cap et le focus d'avant la première frame** (3 et 5 frames sur 7200
-  pour le_lancone, toutes à un changement de caméra). Le focus est désormais
-  enregistré (`focus0`, lecture CSP non cachée donc sans risque) ; le cap ne
-  peut pas l'être, le lire en jeu remplirait un cache que le jeu remplit plus
-  tard.
+- The **shake phase** (0.13 rad on Silverstone). CamTool 2's fallback clock
+  accumulates `dt` since the app started; a trace that begins mid-session
+  cannot reconstruct it. Cameras without shake are exactly at zero.
+- The **heading and focus from before the first frame** (3 and 5 frames out of
+  7200 for le_lancone, all at a camera change). The focus is now recorded
+  (`focus0`, a non-cached CSP read so no risk); the heading cannot be, reading
+  it in game would fill a cache that the game fills later.
 
-## 🎨 La refonte UI, en cours
+## 🎨 The UI rework, in progress
 
-`ATR UI` est une **deuxième fenêtre** (`windowAtr`), à côté du panneau de
-diagnostic qu'elle ne remplace pas : les sondes servent encore. Elle suffit
-désormais à travailler seule — choix du fichier, chargement, prise de la
-caméra.
+`ATR UI` is a **second window** (`windowAtr`), next to the diagnostic panel
+that it does not replace: the probes are still in use. It is now enough to
+work on its own — choosing the file, loading, taking the camera.
 
-Ce qui est en place : les trois colonnes alignées en `ui.columns`, la bande
-des caméras et celle des keyframes (avec `+` / `−` inertes), le losange de
-keyframe à trois états, les unités, les champs inactifs grisés, et un
-pense-bête en bas qui liste ce qui manque encore.
+What is in place: the three columns aligned in `ui.columns`, the camera strip
+and the keyframe strip (with inert `+` / `−`), the three-state keyframe
+diamond, the units, the greyed-out inactive fields, and a reminder at the
+bottom listing what is still missing.
 
-**Le contrat d'interaction est écrit** : `docs/ui-interactions.md`, rédigé par
-le designer d'ATR et adopté tel quel. Il dit ce que l'UI **doit** faire ; ce
-fichier-ci dit où on en est. À lire avant de toucher à `apps/lua/CamTool3/ui/`.
+**The interaction contract is written**: `docs/ui-interactions.md`, written by
+ATR's designer and adopted as is. It says what the UI **must** do; this file
+says where we stand. Read it before touching `apps/lua/CamTool3/ui/`.
 
-Écart restant avec ce contrat, dans l'ordre où il le présente :
+Remaining gap with that contract, in the order it presents them:
 
-| Point du contrat | État |
+| Contract point | State |
 |---|---|
-| Composant paramètre unique, quatre gestes, Ctrl/Shift | ✅ |
-| Molette interdite | ✅ |
-| Glissé : horizontal, zone morte 4 px, curseur ↔, champ grisé inerte | ✅ |
-| Échap pendant un glissé **et pendant une saisie** | ✅ |
-| Un glissé = une entrée d'undo, point d'entrée unique | ✅ |
-| Losanges à trois états | ✅ |
-| **Champ teinté quand le paramètre est animé** | ✅ |
-| Infobulle par élément, avec délai | ✅ (délai maison : CSP n'expose pas `DelayNormal`) |
-| Ligne de statut contextuelle en bas | ✅ |
-| Bouton `?` avec la légende complète | ✅ |
-| Supprimer le bloc d'aide du bas | ✅ |
-| Colonnes alignées ligne à ligne, largeurs égales | ✅ (`ui.columns`) |
-| Bandeau, grisé, carte | ✅ |
+| Single-parameter component, four gestures, Ctrl/Shift | ✅ |
+| Scroll wheel forbidden | ✅ |
+| Drag: horizontal, 4 px dead zone, ↔ cursor, inert greyed field | ✅ |
+| Escape during a drag **and during typing** | ✅ |
+| One drag = one undo entry, single entry point | ✅ |
+| Three-state diamonds | ✅ |
+| **Field tinted when the parameter is animated** | ✅ |
+| Tooltip per element, with delay | ✅ (home-made delay: CSP does not expose `DelayNormal`) |
+| Contextual status line at the bottom | ✅ |
+| `?` button with the full legend | ✅ |
+| Remove the help block at the bottom | ✅ |
+| Columns aligned row by row, equal widths | ✅ (`ui.columns`) |
+| Banner, greying, card | ✅ |
 
-⚠️ **Les 32 phrases d'infobulle sont des brouillons.** Elles sont déduites du
-code qui implémente chaque paramètre, pas de l'usage : **ATR doit les relire**,
-c'est lui qui s'en sert. Elles sont toutes dans `ui/atr.lua`, une par ligne de
-`atr.COLUMNS` et `atr.SPLINE` — corriger une phrase est une modification d'une
-ligne. Un test vérifie que chaque paramètre en a une, donc un paramètre ajouté
-plus tard sans phrase échoue avant d'arriver en jeu.
+⚠️ **The 32 tooltip sentences are drafts.** They are inferred from the code
+that implements each parameter, not from usage: **ATR must re-read them**, it
+is ATR who uses them. They are all in `ui/atr.lua`, one per line of
+`atr.COLUMNS` and `atr.SPLINE` — fixing a sentence is a one-line change. A
+test checks that each parameter has one, so a parameter added later without a
+sentence fails before it reaches the game.
 
-Une d'entre elles dit qu'un paramètre **ne fait rien aujourd'hui**, ce qui
-est vrai et utile à lire dans la fenêtre :
+One of them says that a parameter **does nothing today**, which is true and
+useful to read in the window:
 
-- `STRENGTH LO.` (`transform_loc_strength`) n'est pas appliqué par le portage.
+- `STRENGTH LO.` (`transform_loc_strength`) is not applied by the port.
 
-`MIX` était le second cas : **fait, à confirmer en jeu** (`core/cars.lua`, et
-le mélange dans `core/playback`). Ce n'est pas du smart tracking : CamTool 2
-l'applique hors smart tracking (`InterpolateFrame.py` ~243-255). La visée vers
-`EXTRA CAR`, avec la même avance, est mélangée à celle vers la voiture active
-au prorata de `MIX` ; l'autofocus fait le point sur la plus proche des deux.
-Les flèches de `ACTIVE CAR` et `EXTRA CAR` marchent comme dans CamTool 2 :
-voiture précédente ou suivante **sur la piste**, et `ACTIVE CAR` déplace le
-replay (`ac.focusCar`). Les deux lignes affichent le nom du pilote.
+`MIX` was the second case: **done, to be confirmed in game** (`core/cars.lua`,
+and the blending in `core/playback`). It is not smart tracking: CamTool 2
+applies it outside smart tracking (`InterpolateFrame.py` ~243-255). The aim
+towards `EXTRA CAR`, with the same lead, is blended with the one towards the
+active car in proportion to `MIX`; the autofocus focuses on whichever of the
+two is nearest. The arrows of `ACTIVE CAR` and `EXTRA CAR` work as in CamTool
+2: previous or next car **on the track**, and `ACTIVE CAR` moves the replay
+(`ac.focusCar`). Both rows show the driver's name.
 
-Tranché avec Théo : l'extra car reste un **état de session**, comme dans
-CamTool 2 (un numéro de voiture n'a de sens que dans un replay, et un fichier
-caméra sert à tous ceux d'une piste) ; et elle part de **aucune** au lieu de
-la voiture 0, qui est si souvent la voiture suivie que `MIX` ne faisait rien
-sans dire pourquoi. Deux défauts de CamTool 2 ne sont pas reproduits : #9 et
-#10 du registre de `docs/legacy.md`. L'autre piste, « la voiture juste
-devant » définie par rapport à la voiture suivie, reste à voir avec ATR.
+Settled with Théo: the extra car remains a **session state**, as in CamTool 2
+(a car number only makes sense in a replay, and a camera file serves all those
+of a track); and it starts from **none** instead of car 0, which is so often
+the followed car that `MIX` did nothing without saying why. Two CamTool 2
+defects are not reproduced: #9 and #10 of the register in `docs/legacy.md`.
+The other avenue, "the car just ahead" defined relative to the followed car,
+remains to be seen with ATR.
 
-**Ce que CamTool 2 a et que CamTool 3 n'a pas encore** — audit du
-2026-09-24, fait en reprenant `docs/ui-inventory.md` ligne à ligne et la
-boucle `acUpdate` de CamTool 2. Théo ne veut pas de bêta avec une
-fonctionnalité manquante : cette liste doit être vide avant la sortie. Dans
-l'ordre de traitement retenu :
+**What CamTool 2 has and CamTool 3 does not yet have** — audit of 2026-09-24,
+done by going through `docs/ui-inventory.md` line by line and CamTool 2's
+`acUpdate` loop. Théo does not want a beta with a missing feature: this list
+must be empty before release. In the agreed order of processing:
 
-1. ~~**Les caméras de stand ne sont pas éditables.**~~ — **fait, à confirmer
-   en jeu.** Bouton `pit` à côté de `position` / `time` (option A, tranchée par
-   Théo) : le ruban et la carte montrent les caméras de stand au lieu de
-   celles de piste, avec les mêmes gestes, et une caméra ajoutée dans cette
-   vue est une caméra de stand. La vue suit la sélection : cocher `PIT ONLY`
-   emmène le ruban avec la caméra au lieu de la faire disparaître.
-2. ~~**Le fondu du son aux coupes**~~ — **fait, à confirmer en jeu**
-   (`core/cutfade.lua`). Absent de l'inventaire, trouvé dans `acUpdate`
-   (`CamTool_2.py` ~116-132) : à chaque changement de caméra ou de voiture
-   suivie, le volume repart de zéro et remonte en 0,5 s (courbe quadratique).
-   Passe par `ac.setAudioVolumeMultiplier`, qui ne touche ni au réglage du
-   joueur ni au canal que la recherche coupe. Écart : seulement **caméra
-   tenue** ; CamTool 2 coupait le son à chaque frontière de caméra même
-   désactivé, puisqu'il calculait la caméra active de toute façon.
-3. ~~**`Activate Free Camera`**~~ — **fait, à confirmer en jeu** : bouton
-   `Free camera` à côté de `Take camera`, affiché seulement quand il changerait
-   quelque chose (caméra non tenue, AC pas déjà en caméra libre), comme dans
-   CamTool 2 qui le cachait en mode 6.
-4. ~~**`Load on startup`**~~ — **fait, à confirmer en jeu**
-   (`adapters/settings.lua`). Le dernier fichier ouvert est retenu **par
-   piste** dans `ac.storage` (CSP l'écrit dans Documents, sans fichier à
-   nous), et rouvert la première fois que le panneau s'ouvre sur la piste ;
-   à défaut, le premier fichier de la liste, comme CamTool 2. Jamais par-dessus
-   des modifications non sauvées. Activé par défaut comme dans CamTool 2 ;
-   la case est dans le panneau `keys`. Écart : le chargement attend
-   l'ouverture du panneau (lire un dossier n'a rien à faire dans la boucle
-   par frame) ; le raccourci « Take the camera » fait le même chargement
-   quand le panneau n'a jamais été ouvert.
-5. ~~**Supprimer un fichier**~~ — **fait, à confirmer en jeu**. Bouton `Delete`
-   dans la rangée d'actions, pour le fichier sur lequel sont les flèches ; il
-   demande deux fois comme `Reset` et envoie le fichier à la **Corbeille**
-   (`io.recycle`), pas à l'effacement. Seulement les fichiers de CamTool 3 : le
-   dossier de CamTool 2 reste en lecture seule, la même promesse que la
-   sauvegarde. Les caméras d'un fichier ouvert qu'on supprime restent ouvertes.
-6. ~~**Les touches**~~ — **fait, à confirmer en jeu.** Tranché avec Théo :
-   **sans touche par défaut**, l'utilisateur les affecte dans `keys`.
-   « Take the camera » (F10 de CamTool 2 : prend la caméra, et, déjà tenue,
-   charge le fichier suivant), « Release the camera » (nouveau), « Load file
-   1..5 » (Y à P ; demande un second appui s'il y a du travail non sauvé).
-   `Enable hotkeys` n'a pas d'équivalent : un raccourci sans touche est un
-   raccourci désactivé. **F1…F7** : F1, F2, F3, F5, F6 et F7 relâchent la
-   caméra, **lues directement** (`ac.isKeyPressed`) comme CamTool 2 les
-   lisait. La première version surveillait le mode de caméra d'AC (idée
-   validée avec Théo, qui ne marche pas) : **testé par Théo**, caméra tenue,
-   F1 ne change pas le mode rapporté, donc rien ne relâchait ; et la prise
-   elle-même change ce mode depuis F1 ou F3, ce qui relâchait la caméra la
-   frame d'après — `Take camera` clignotait et ne faisait rien. Les touches
-   réaffectées dans AC ne comptent pas, comme dans CamTool 2.
-7. ~~**Le mode temps**~~ — **porté en entier, à confirmer en jeu** (tranché
-   avec Théo, alors qu'aucun des 33 fichiers de sa machine ne s'en sert).
-   La liste `time` se joue sur la **position dans le replay, en frames**
-   (`core/replaytime.lua`, portage de `get_interpolated_replay_pos`), qui est
-   l'unité où CamTool 2 stocke `camera_in` et les keyframes de cette liste.
-   Sans l'étape « Synchronizing » : CSP donne la durée d'une frame
-   (`sim.replayFrameMs`), CamTool 2 la mesurait et l'arrondissait. Le
-   décalage le long d'une spline, en secondes, est converti en frames comme
-   dans `InterpolateFrame`. Dans le panneau : le ruban couvre **tout le
-   replay** avec une règle en secondes, `STARTING POINT` et la position du
-   keyframe se lisent en secondes (CamTool 2 affichait des frames multipliées
-   par la longueur du circuit, suivies de « m »), `+cam` / `+kf` se posent à
-   la frame courante, aller quelque part place le replay directement, et la
-   carte ne montre pas de caméras. Un chemin de caméra enregistré en mode
-   temps ne passe pas de ligne ; pistes et stands restent en mode position.
-   À voir à l'usage : un zoom du ruban, si tout le replay sur la largeur du
-   panneau est trop serré.
-8. ~~**Enregistrer une spline**~~ — **fait, à confirmer en jeu**
-   (`core/recorder.lua`). `Record path` à côté du titre `SPLINE` pour la
-   caméra choisie ; `Track path` et `Pit lane path` dans le panneau `keys`.
-   Chaque bouton annonce ce qu'il fera (`Record → Stop → Remove`), et un
-   enregistrement entier est **une** entrée d'annulation, `Remove` aussi. On
-   enregistre la caméra **à l'écran** (celle d'AC, ou celle de CamTool si elle
-   est tenue), un point par seconde de temps de replay, avec `the_x` qui
-   continue au-delà de 1 et le cap déroulé, comme CamTool 2. La spline de
-   piste démarre dans la première moitié du tour et s'arrête seule à la
-   ligne (les deux drapeaux de CamTool 2, gardés). Écart : un replay en pause
-   n'enregistre rien (CamTool 2 écrivait le même point chaque seconde).
-   Pistes et stands : en mode position seulement, comme CamTool 2.
-9. ~~**Reset de `PITCH` et `ROLL`**~~ — **tranché avec Théo : pas de bouton.**
-   Taper `0` fait la même chose ; la phrase d'aide des deux champs le dit, et
-   les lignes restent identiques aux autres.
-10. ~~**Voiture suivie déconnectée**~~ — **fait, à confirmer en jeu** (trouvé
-    après l'audit, en haut d'`acUpdate`) : si la voiture suivie se déconnecte
-    (replay en ligne), le replay repasse sur la voiture 0, comme CamTool 2.
-    Sans ça, la caméra visait la dernière position connue de la voiture
-    partie. Rien n'est fait quand AC ne suit aucune voiture (`-1`).
+1. ~~**Pit cameras are not editable.**~~ — **done, to be confirmed in game.**
+   `pit` button next to `position` / `time` (option A, settled by Théo): the
+   ribbon and the map show the pit cameras instead of the track ones, with the
+   same gestures, and a camera added in that view is a pit camera. The view
+   follows the selection: ticking `PIT ONLY` takes the ribbon with the camera
+   instead of making it disappear.
+2. ~~**The sound fade at cuts**~~ — **done, to be confirmed in game**
+   (`core/cutfade.lua`). Absent from the inventory, found in `acUpdate`
+   (`CamTool_2.py` ~116-132): on each change of camera or of followed car, the
+   volume restarts from zero and rises over 0.5 s (quadratic curve). It goes
+   through `ac.setAudioVolumeMultiplier`, which touches neither the player's
+   setting nor the channel that the search cuts. Gap: only **camera held**;
+   CamTool 2 cut the sound at every camera boundary even when disabled, since
+   it computed the active camera anyway.
+3. ~~**`Activate Free Camera`**~~ — **done, to be confirmed in game**:
+   `Free camera` button next to `Take camera`, shown only when it would change
+   something (camera not held, AC not already in free camera), as in CamTool 2
+   which hid it in mode 6.
+4. ~~**`Load on startup`**~~ — **done, to be confirmed in game**
+   (`adapters/settings.lua`). The last opened file is remembered **per track**
+   in `ac.storage` (CSP writes it in Documents, with no file of ours), and
+   reopened the first time the panel opens on the track; failing that, the
+   first file in the list, as in CamTool 2. Never over unsaved changes.
+   Enabled by default as in CamTool 2; the checkbox is in the `keys` panel.
+   Gap: loading waits for the panel to open (reading a folder has no business
+   in the per-frame loop); the "Take the camera" shortcut does the same
+   loading when the panel has never been opened.
+5. ~~**Deleting a file**~~ — **done, to be confirmed in game**. `Delete`
+   button in the action row, for the file the arrows are on; it asks twice
+   like `Reset` and sends the file to the **Recycle Bin** (`io.recycle`), not
+   to deletion. Only CamTool 3 files: the CamTool 2 folder stays read-only,
+   the same promise as saving. The cameras of an open file that gets deleted
+   stay open.
+6. ~~**The keys**~~ — **done, to be confirmed in game.** Settled with Théo:
+   **no default key**, the user assigns them in `keys`. "Take the camera" (F10
+   of CamTool 2: takes the camera, and, already held, loads the next file),
+   "Release the camera" (new), "Load file 1..5" (Y to P; asks for a second
+   press if there is unsaved work). `Enable hotkeys` has no equivalent: a
+   shortcut with no key is a disabled shortcut. **F1…F7**: F1, F2, F3, F5, F6
+   and F7 release the camera, **read directly** (`ac.isKeyPressed`) as CamTool
+   2 read them. The first version monitored AC's camera mode (an idea
+   validated with Théo, which does not work): **tested by Théo**, camera held,
+   F1 does not change the reported mode, so nothing released it; and the take
+   itself changes that mode from F1 or F3, which released the camera the next
+   frame — `Take camera` flickered and did nothing. Keys remapped in AC do not
+   count, as in CamTool 2.
+7. ~~**Time mode**~~ — **carried over in full, to be confirmed in game**
+   (settled with Théo, even though none of the 33 files on his machine uses
+   it). The `time` list plays on the **position in the replay, in frames**
+   (`core/replaytime.lua`, a port of `get_interpolated_replay_pos`), which is
+   the unit in which CamTool 2 stores `camera_in` and the keyframes of that
+   list. Without the "Synchronizing" step: CSP gives the duration of a frame
+   (`sim.replayFrameMs`), CamTool 2 measured it and rounded it. The offset
+   along a spline, in seconds, is converted to frames as in
+   `InterpolateFrame`. In the panel: the ribbon covers **the whole replay**
+   with a ruler in seconds, `STARTING POINT` and the keyframe position are
+   read in seconds (CamTool 2 displayed frames multiplied by the track length,
+   followed by "m"), `+cam` / `+kf` place themselves at the current frame,
+   going somewhere places the replay directly, and the map shows no cameras. A
+   camera path recorded in time mode does not cross the line; tracks and pits
+   stay in position mode. To be seen in use: a zoom of the ribbon, if the
+   whole replay across the panel width is too tight.
+8. ~~**Recording a spline**~~ — **done, to be confirmed in game**
+   (`core/recorder.lua`). `Record path` next to the `SPLINE` title for the
+   chosen camera; `Track path` and `Pit lane path` in the `keys` panel. Each
+   button announces what it will do (`Record → Stop → Remove`), and a whole
+   recording is **one** undo entry, `Remove` too. It records the camera **on
+   screen** (AC's, or CamTool's if it is held), one point per second of replay
+   time, with `the_x` continuing beyond 1 and the heading unwrapped, as in
+   CamTool 2. The track spline starts in the first half of the lap and stops
+   by itself at the line (the two flags of CamTool 2, kept). Gap: a paused
+   replay records nothing (CamTool 2 wrote the same point every second).
+   Tracks and pits: position mode only, as in CamTool 2.
+9. ~~**Reset of `PITCH` and `ROLL`**~~ — **settled with Théo: no button.**
+   Typing `0` does the same thing; the help sentence of both fields says so,
+   and the rows stay identical to the others.
+10. ~~**Followed car disconnected**~~ — **done, to be confirmed in game**
+    (found after the audit, at the top of `acUpdate`): if the followed car
+    disconnects (online replay), the replay switches back to car 0, as in
+    CamTool 2. Without that, the camera was aiming at the last known position
+    of the car that had left. Nothing is done when AC follows no car (`-1`).
 
-Vu en passant, et corrigé : la légende du `?` parlait encore d'une « Camera
-strip » que le ruban a remplacée ; la ligne décrit maintenant les couleurs du
-ruban, qui sont celles qu'elle donnait.
+Seen in passing, and fixed: the legend of `?` still talked about a "Camera
+strip" that the ribbon had replaced; the line now describes the ribbon
+colours, which are the ones it used to give.
 
-Trouvé en portant le mode temps, et corrigé : `OFFSET ALONG` avançait de
-**0,25 tour** par clic (plus d'un kilomètre sur la plupart des circuits) et
-s'affichait sans unité. Il avance maintenant de 5 m en mode position et de
-10 s en mode temps, et s'affiche en mètres ou en secondes, comme dans
-CamTool 2 (`CamTool_2.py` ~1979-1987 et ~1284-1288).
+Found while porting time mode, and fixed: `OFFSET ALONG` advanced by **0.25
+lap** per click (more than a kilometre on most tracks) and was displayed
+without a unit. It now advances by 5 m in position mode and by 10 s in time
+mode, and is displayed in metres or seconds, as in CamTool 2 (`CamTool_2.py`
+~1979-1987 and ~1284-1288).
 
-**Décisions actées avec Théo** (ne pas re-trancher seul) :
+**Decisions settled with Théo** (do not re-decide alone):
 
-- **Une seule UI**, ATR. L'ancienne à onglets n'est pas reproduite.
-- **Le losange porte le keyframe** (vide / creux / plein), ce qui libère la
-  valeur. Convention des logiciels d'animation, et ça lève l'ambiguïté du
-  rouge de CamTool 2.
-- **La valeur se glisse** pour scrubber et **se tape** au clavier.
-- Couleur saturée en accent d'en-tête seulement ; pastilles en teinte légère.
-- **Glisser, jamais la molette** — tranché après un aller-retour avec le
-  designer d'ATR. La molette avait été ajoutée puis retirée le lendemain. La
-  raison qui l'emporte n'est pas la convention (Blender, Unity, Unreal, After
-  Effects, Photoshop, Resolve et `DragFloat` d'ImGui la laissent tous au
-  fenêtrage) mais le risque : c'est **le même geste** qu'on veuille défiler ou
-  changer une valeur, seule la position du curseur les distingue, et si le
-  panneau défile en même temps **les champs passent sous le pointeur** — un
-  seul coup de molette touche plusieurs paramètres sans rien signaler. Sur un
-  travail dont les erreurs ne se voient qu'au montage, c'est le pire cas.
+- **A single UI**, ATR. The old tabbed one is not reproduced.
+- **The diamond carries the keyframe** (empty / hollow / full), which frees
+  the value. Standard animation-software convention, and it removes the
+  ambiguity of CamTool 2's red.
+- **The value is dragged** to scrub and **typed** on the keyboard.
+- Saturated colour as a header accent only; chips in a light tint.
+- **Drag, never the scroll wheel** — settled after a round trip with ATR's
+  designer. The wheel had been added then removed the next day. The reason
+  that wins is not convention (Blender, Unity, Unreal, After Effects,
+  Photoshop, Resolve and ImGui's `DragFloat` all leave it to windowing) but
+  risk: it is **the same gesture** whether one wants to scroll or change a
+  value, only the cursor position distinguishes them, and if the panel scrolls
+  at the same time **the fields pass under the pointer** — a single wheel
+  notch touches several parameters without signalling anything. On work whose
+  errors are only visible at edit time, that is the worst case.
 
-  Ce qui rend le glissé sûr, et qui est en place : **horizontal uniquement**
-  (le vertical rejouerait l'ambiguïté du défilement), **zone morte de 4 px**
-  (un clic qui ripe ne change rien), **curseur ↔ au survol** (le seul indice
-  que le panneau donne), **Échap** qui remet la valeur de départ, et **un
-  glissé = une seule entrée d'annulation** (`edit.continues`, le geste
-  identifié par un compteur et non par le nom de la ligne, pour que deux
-  glissés du même champ restent deux entrées).
-- **La carte se range** (bouton `map`). Elle coûte de la place aux paramètres,
-  donc elle doit pouvoir disparaître. Non persistée : CamTool 3 n'a pas encore
-  de fichier de réglages.
+  What makes the drag safe, and what is in place: **horizontal only**
+  (vertical would replay the scrolling ambiguity), **4 px dead zone** (a click
+  that slips changes nothing), **↔ cursor on hover** (the only clue the panel
+  gives), **Escape** which restores the starting value, and **one drag = a
+  single undo entry** (`edit.continues`, the gesture identified by a counter
+  and not by the row name, so that two drags of the same field remain two
+  entries).
+- **The map can be stowed** (`map` button). It takes space away from the
+  parameters, so it must be able to disappear. Not persisted: CamTool 3 has no
+  settings file yet.
 
-**Compatibilité de sauvegarde — tranché par Théo** : une sauvegarde CamTool 3
-n'a **pas** à être relisible par CamTool 2. On écrit le format v1 sans se
-soucier du retour en arrière. ✅ **Fait** (`core/serialise.lua`,
-`storage.saveCameraFile`).
+**Save compatibility — settled by Théo**: a CamTool 3 save does **not** have
+to be readable by CamTool 2. We write format v1 without worrying about going
+back. ✅ **Done** (`core/serialise.lua`, `storage.saveCameraFile`).
 
-⚠️ **La sauvegarde écrase des fichiers irrécupérables** (`data/` est
-gitignoré). Trois garde-fous : le texte est construit et vérifié avant
-d'ouvrir quoi que ce soit (un `inf` ou un `nan` **annule** la sauvegarde),
-`io.save` écrit dans un temporaire puis déplace, et le premier écrasement
-d'un fichier en garde une copie `.camtool3-backup`. `tools/check_serialise.py`
-rejoue un vrai fichier Lua → JSON → Python et compare champ par champ.
+⚠️ **Saving overwrites unrecoverable files** (`data/` is gitignored). Three
+guard rails: the text is built and checked before opening anything (an `inf`
+or a `nan` **cancels** the save), `io.save` writes to a temporary then moves,
+and the first overwrite of a file keeps a `.camtool3-backup` copy.
+`tools/check_serialise.py` replays a real file Lua → JSON → Python and
+compares field by field.
 
-**Ordre convenu pour la suite** (proposé par le designer UX, validé) :
+**Agreed order for what follows** (proposed by the UX designer, validated):
 
-1. ✅ **Fait.** Le composant paramètre unique, le point d'entrée unique
-   (`core/edit.lua`) et les quatre gestes : losange (keyframe), flèches (pas),
-   glisser (scrub, 8 px par pas), double-clic (saisie). Chaque modification
-   rend un enregistrement réversible — l'annuler/refaire est déjà une pile,
-   avec un bouton. Les unités savent aller dans les deux sens : taper 45 dans
-   un champ en degrés arrive bien en radians.
-2. **L'ISO — fait, sauf trois choses qui ne sont pas de l'UI.** Ajout et
-   suppression de caméras et de keyframes, position du keyframe, `Pit only`,
-   `Specific cam`, bascule position/temps, les 11 paramètres de l'onglet
-   Spline, `Save`, `Load`, `Reset` (avec confirmation).
+1. ✅ **Done.** The single-parameter component, the single entry point
+   (`core/edit.lua`) and the four gestures: diamond (keyframe), arrows (step),
+   drag (scrub, 8 px per step), double-click (entry). Each modification
+   returns a reversible record — undo/redo is already a stack, with a button.
+   The units know how to go both ways: typing 45 in a field in degrees does
+   arrive in radians.
+2. **The ISO — done, except three things that are not UI.** Adding and
+   removing cameras and keyframes, keyframe position, `Pit only`,
+   `Specific cam`, position/time toggle, the 11 parameters of the Spline tab,
+   `Save`, `Load`, `Reset` (with confirmation).
 
-   « Onglet Settings » cachait trois natures de travail différentes. Ce qui
-   reste vraiment : **enregistrer une spline** (fonctionnalité par frame, pas
-   un panneau — c'est le portage de `record_spline`), **`load on startup` et
-   les raccourcis** (demandent un fichier de réglages que CamTool 3 n'a pas),
-   et **`Activate Free Camera`**.
+   "Settings tab" hid three different kinds of work. What really remains:
+   **recording a spline** (a per-frame feature, not a panel — it is the port
+   of `record_spline`), **`load on startup` and the shortcuts** (they need a
+   settings file CamTool 3 does not have), and **`Activate Free Camera`**.
 
-   ⚠️ **Écart assumé avec CamTool 2** : `+` crée un keyframe **à la tête de
-   lecture**. Le legacy le crée sans position (`keyframe = None`) et oblige à
-   le placer ensuite avec la barre rouge — d'où le rôle de cette barre, qui
-   n'est pas de la navigation mais **le seul moyen de placer un keyframe**
-   (`CamTool_2.py:1738`). Le fichier produit est le même, l'étape en moins.
-3. ✅ **Annuler / refaire faits**, boutons et Ctrl+Z / Ctrl+Y, y compris sur
-   les ajouts et suppressions de caméras et de keyframes.
-4. ✅ **La mini-carte — faite et validée en jeu sur Spa.** Le tracé du
-   circuit dans le panneau ATR, teinté caméra par caméra : `core/trackmap.lua`
-   (pur), `adapters/track.lua` (échantillonnage), `ui/map.lua` (dessin).
-   Le clic sélectionne la caméra qui couvre le bout de tracé visé ; éditer
-   depuis la carte (glisser un `camera_in`) reste à faire.
+   ⚠️ **Assumed gap with CamTool 2**: `+` creates a keyframe **at the
+   playhead**. The legacy creates it without a position (`keyframe = None`)
+   and forces you to place it afterwards with the red bar — hence the role of
+   that bar, which is not navigation but **the only way to place a keyframe**
+   (`CamTool_2.py:1738`). The resulting file is the same, with one step fewer.
+3. ✅ **Undo / redo done**, buttons and Ctrl+Z / Ctrl+Y, including on additions
+   and removals of cameras and keyframes.
+4. ✅ **The mini-map — done and validated in game at Spa.** The track outline
+   in the ATR panel, tinted camera by camera: `core/trackmap.lua` (pure),
+   `adapters/track.lua` (sampling), `ui/map.lua` (drawing). Clicking selects
+   the camera that covers the targeted piece of track; editing from the map
+   (dragging a `camera_in`) remains to be done.
 
-   **La carte se tourne** pour remplir la bande — l'angle est cherché degré
-   par degré sur un demi-tour, et n'est retenu que s'il fait gagner 15 %, donc
-   un circuit déjà large garde l'orientation que tout le monde a en tête. Et
-   elle prend **la hauteur que sa forme demande**, bornée par un tiers de la
-   fenêtre : sur Spa, environ trois fois plus grande qu'au premier jet.
+   **The map rotates** to fill the strip — the angle is searched degree by
+   degree over a half turn, and is only kept if it gains 15%, so an already
+   wide track keeps the orientation everyone has in mind. And it takes **the
+   height its shape asks for**, bounded by a third of the window: at Spa,
+   about three times bigger than in the first draft.
 
-   **Le tracé vient de la spline IA, pas de `map.png`** — tranché avec Théo,
-   qui avait proposé d'ouvrir `content/tracks/` et n'en a pas eu besoin.
-   `ac.trackProgressToWorldCoordinate` rend le monde depuis une progression
-   0..1, donc **chaque point du tracé est une valeur de `camera_in`** : placer
-   une caméra est une lecture d'index, pas une inversion de projection, et il
-   n'y a ni `map.ini` à décoder ni fichier manquant à gérer. `map.png` reste
-   possible plus tard comme fond.
+   **The outline comes from the AI spline, not from `map.png`** — settled with
+   Théo, who had suggested opening `content/tracks/` and did not need it.
+   `ac.trackProgressToWorldCoordinate` returns the world from a 0..1
+   progression, so **every point of the outline is a `camera_in` value**:
+   placing a camera is an index lookup, not a projection inversion, and there
+   is neither a `map.ini` to decode nor a missing file to handle. `map.png`
+   remains possible later as a background.
 
-   Ce que ça ne couvre pas : la **voie des stands** (la `fast_lane` s'arrête à
-   la piste, donc les caméras `camera_pit` n'ont pas de support — à relier au
-   chantier « caméras de stand »), et les circuits **sans `fast_lane.ai`**
-   (drift, gymkhana, certains layouts secondaires), où la carte le dit et
-   s'abstient. À relativiser : la sélection de caméra lit déjà
-   `car.splinePosition`, donc un circuit sans spline est un circuit où l'app
-   ne fait rien de toute façon.
+   What it does not cover: the **pit lane** (the `fast_lane` stops at the
+   track, so `camera_pit` cameras have no support — to be connected to the
+   "pit cameras" work item), and tracks **without `fast_lane.ai`** (drift,
+   gymkhana, some secondary layouts), where the map says so and abstains. To
+   put in perspective: camera selection already reads `car.splinePosition`, so
+   a track without a spline is a track where the app does nothing anyway.
+5. ✅ **The track strip — done, never seen in game.** A ribbon 0 → finish line
+   (`ui/band.lua`), in **two zones**: a fine ruler at the top (distances,
+   portion names, playhead) and below it the segments, tinted by camera, with
+   the keyframes of the edited camera as diamonds. Clicking a portion selects
+   its camera — without moving anything —, clicking a diamond selects the
+   keyframe. See "The navigable ribbon" below.
 
-5. ✅ **La bande de piste — faite, jamais vue en jeu.** Un ruban 0 → ligne
-   d'arrivée (`ui/band.lua`), en **deux zones** : une règle fine en haut
-   (distances, noms de portions, tête de lecture) et en dessous les segments,
-   teintés par caméra, avec les keyframes de la caméra éditée en losanges.
-   Cliquer une portion sélectionne sa caméra — sans rien déplacer —, cliquer
-   un losange sélectionne le keyframe. Voir « Le ruban navigable » plus bas.
+   Same property as the map, projected onto a line — hence
+   `trackmap.bandSpans`, which differs only at the wrap-around: the camera
+   that holds the finish line is **drawn at both ends**, since a straight
+   ribbon cannot loop like an outline.
 
-   Même propriété que la carte, projetée sur une ligne — d'où
-   `trackmap.bandSpans`, qui ne diffère que sur le bouclage : la caméra qui
-   tient la ligne d'arrivée est **dessinée aux deux bouts**, puisqu'un ruban
-   droit ne peut pas boucler comme un tracé.
+   It scales to issue **#6**: a ribbon does not care about the number of
+   cameras where the grid gives one cell to each, twenty per row.
 
-   Passe à l'échelle de l'issue **#6** : un ruban se moque du nombre de
-   caméras là où la grille donne une cellule à chacune, vingt par ligne.
+   ✅ **Both numbered strips are removed**, and the temporary toggle with them.
+   Decided as the designer had proposed: hidden behind a toggle, a session of
+   real work, and they were not missed. Nothing was removed on an argument.
 
-   ✅ **Les deux bandes numérotées sont supprimées**, et l'interrupteur
-   temporaire avec. Décidé comme le designer l'avait proposé : masquées
-   derrière un interrupteur, une session de vrai travail, et elles n'ont pas
-   manqué. Rien n'a été retiré sur un argument.
+   Where what they carried went: **selecting** a camera or a keyframe is a
+   click on the ribbon segments, **adding and removing a camera** is its
+   **right-click** menu — there is no button any more, and Théo did not find
+   it, because the legend and the status line said "right click for more",
+   which names nothing. They name the three entries now. The keyframe button
+   pair has joined the action row — a keyframe is born at the playhead on the
+   selected camera, so neither of them needs a place to aim at.
 
-   Où est passé ce qu'elles portaient : **sélectionner** une caméra ou un
-   keyframe est un clic sur les segments du ruban, **ajouter et supprimer une caméra** est
-   son menu au **clic droit** — il n'y a plus de bouton, et Théo ne l'a pas
-   trouvé, parce que la légende et la ligne de statut disaient « right click
-   for more », ce qui ne nomme rien. Elles nomment les trois entrées
-   maintenant. La paire de boutons keyframe a rejoint la rangée d'actions — un keyframe naît à la tête de lecture sur la caméra
-   sélectionnée, donc ni l'un ni l'autre n'a besoin d'un endroit à viser.
+   `Starting point` and the `KEYFRAME` row remain, and that is deliberate: the
+   ribbon gives the gesture, these fields give the value to the nearest metre.
+6. ✅ **Editing from the map and from the strip — done, never seen in game.**
+   The selected camera carries a **handle** where it takes over: a dot on the
+   outline, a line on the ribbon. Dragging it moves its `camera_in`.
 
-   `Starting point` et la ligne `KEYFRAME` restent, et c'est voulu : le ruban
-   donne le geste, ces champs donnent la valeur au mètre près.
-6. ✅ **Éditer depuis la carte et depuis la bande — fait, jamais vu en jeu.**
-   La caméra sélectionnée porte une **poignée** là où elle prend le relais :
-   un point sur le tracé, un trait sur le ruban. La glisser déplace son
-   `camera_in`.
+   A single handle, the chosen camera's: on a set of a hundred, one handle per
+   camera would be a necklace of dots, and moving the wrong one is an error
+   only visible at edit time. **The press must start on it** — a drag starting
+   elsewhere does not catch it in passing, otherwise clicking to select would
+   move the selected camera. Both rules have their biting test.
 
-   Une seule poignée, celle de la caméra choisie : sur un set de cent, une
-   poignée par caméra serait un collier de points, et déplacer la mauvaise est
-   une erreur qui ne se voit qu'au montage. **L'appui doit commencer dessus** —
-   un glissé parti d'ailleurs ne l'attrape pas au passage, sinon cliquer pour
-   sélectionner déplacerait la caméra sélectionnée. Les deux règles ont leur
-   test de morsure.
+   **Found while wiring: `camera_in` had no editing path.** The
+   `STARTING POINT` row was displayed, and its arrows, its drag and its entry
+   did nothing — the dispatch loop only handles the keys of `edit.RULES`,
+   where `camera_in` did not appear. It is there now, with a step of one
+   thousandth of a lap (≈ 5 m on a normal track, and which follows the track
+   length rather than being 5 m everywhere).
 
-   **Trouvé en câblant : `camera_in` n'avait aucun chemin d'édition.** La ligne
-   `STARTING POINT` s'affichait, et ses flèches, son glissé et sa saisie ne
-   faisaient rien — la boucle de dispatch ne traite que les clés de
-   `edit.RULES`, où `camera_in` ne figurait pas. Il y est maintenant, avec un
-   pas d'un millième de tour (≈ 5 m sur un circuit normal, et qui suit la
-   longueur du circuit plutôt que d'être 5 m partout).
+   ⚠️ **A `camera_in` can no longer cross its neighbours**
+   (`edit.betweenNeighbours`). The list is sorted by `camera_in` and
+   everything depends on it: the selection walks it in order, and the two
+   projections cut their segments on consecutive starts. Crossing would break
+   the three in silence. A camera therefore stops at its neighbour instead of
+   swapping places — swapping would mean renumbering in the middle of a
+   gesture, and the dragged camera would change index under the hand dragging
+   it.
 
-   ⚠️ **Un `camera_in` ne peut plus croiser ses voisins**
-   (`edit.betweenNeighbours`). La liste est triée par `camera_in` et tout en
-   dépend : la sélection la parcourt dans l'ordre, et les deux projections
-   découpent leurs segments sur des débuts consécutifs. Croiser casserait les
-   trois en silence. Une caméra s'arrête donc à sa voisine au lieu d'échanger
-   de place — échanger voudrait dire renuméroter en plein geste, et la caméra
-   tirée changerait d'index sous la main qui la tire.
+**Naming the cameras — done** (version 2 for the data, above). The ribbon
+segment carries the name if it fits, the number if there is room only for
+that, nothing at all if it is too thin — except the one **hovered or
+selected**, which says who it is by borrowing its neighbours' room. That is
+what keeps a set of a hundred cameras readable instead of a row of stumps.
 
-**Nommer les caméras — fait** (version 2 pour les données, plus haut). Le
-segment du ruban porte le nom s'il tient, le numéro s'il n'y a place que pour
-lui, rien du tout s'il est trop fin — sauf celui **survolé ou sélectionné**,
-qui dit qui il est en empruntant la place de ses voisines. C'est ce qui garde
-un set de cent caméras lisible au lieu d'une rangée de moignons.
+**Double-click on a segment to rename in place.** The rename is held by the
+**`id`**, not by the rank: inserting a camera while typing shifts the rank
+under the field, and a rename that followed the rank would land on the wrong
+camera. A test proves it. Escape abandons, as everywhere else in the panel.
 
-**Double-clic sur un segment pour renommer sur place.** Le renommage est tenu
-par l'**`id`**, pas par le rang : insérer une caméra pendant qu'on tape décale
-le rang sous le champ, et un renommage qui suivrait le rang atterrirait sur la
-mauvaise caméra. Un test le prouve. Échap abandonne, comme partout ailleurs
-dans le panneau.
+**Diamonds do NOT drag** — removed at Théo's request after trying. A diamond
+is four pixels on a ribbon that is also clicked to select a camera: a slightly
+missed click moved a keyframe, and a keyframe moved by mistake is only visible
+at edit time. They are moved from the `KEYFRAME` field, where the gesture
+cannot be confused. The camera handle, on the other hand, remains draggable:
+it is a deliberate grab on a marked landmark.
 
-**Les losanges ne se glissent PAS** — retiré à la demande de Théo après essai.
-Un losange fait quatre pixels sur un ruban qu'on clique aussi pour sélectionner
-une caméra : un clic légèrement raté déplaçait un keyframe, et un keyframe
-déplacé par mégarde ne se voit qu'au montage. Ils se déplacent depuis le champ
-`KEYFRAME`, où le geste ne peut pas être confondu. La poignée de caméra, elle,
-reste glissable : c'est une prise délibérée sur un repère marqué.
+**Right-click opens a menu**: "add a camera here", "remove this camera". The
+position comes from the place of the right click, not from the playhead — a
+`+` must decide in your place where the camera goes, a right click has already
+said it. And a removal behind a menu is not reached by mistake, which matters
+more here than a click saved: the `−` of the numbered strip is glued to its
+`+`.
 
-**Le clic droit ouvre un menu** : « ajouter une caméra ici », « supprimer cette caméra ». La position
-vient de l'endroit du clic droit, pas de la tête de lecture — un `+` doit
-décider à ta place où va la caméra, un clic droit l'a déjà dit. Et une
-suppression derrière un menu ne s'atteint pas par mégarde, ce qui compte plus
-ici qu'un clic épargné : le `−` de la bande numérotée est collé à son `+`.
+**Corner names work** — verified in game by Théo at Spa:
+`ac.getTrackSectorName` does read the track's `sections.ini` and returns
+"Kemmel Straight", "Les Combes". The probe used to confirm it remains in the
+diagnostic panel (section "11").
 
-**Les noms de virages marchent** — vérifié en jeu par Théo sur Spa :
-`ac.getTrackSectorName` lit bien le `sections.ini` du circuit et rend
-« Kemmel Straight », « Les Combes ». La sonde qui a servi à le confirmer reste
-dans le panneau de diagnostic (section « 11 »).
+Renaming a camera **without a name** therefore offers the name of the place
+where it stands. Offered, never imposed: the field selects everything, so the
+first keystroke clears it and Escape abandons.
 
-Renommer une caméra **sans nom** propose donc celui de l'endroit où elle se
-tient. Proposé, jamais imposé : le champ sélectionne tout, donc la première
-frappe l'efface et Échap abandonne.
+⚠️ **Sections do not cover the whole lap.** On the Spa read, `0.00` and `0.12`
+come back empty where `0.25` gives "Kemmel Straight". `track.sectionNameAt`
+therefore returns `nil` and not `""`: a camera on a portion nobody named opens
+an empty field, not a blank that looks like a name. The track's
+**`sections.ini`** defines `IN` / `OUT` / `TEXT` ("Tamburello"), and CSP's
+`ac.getTrackSectorName(progress)` very probably reads that file — to be
+verified in game before promising it. It would give a neutral automatic name
+of the "14 — Tamburello" type for anyone placing forty cameras without naming
+a single one.
 
-⚠️ **Les sections ne couvrent pas tout le tour.** Sur la lecture de Spa,
-`0.00` et `0.12` reviennent vides là où `0.25` donne « Kemmel Straight ».
-`track.sectionNameAt` rend donc `nil` et pas `""` : une caméra sur une portion
-que personne n'a nommée ouvre un champ vide, pas un blanc qui ressemble à un
-nom. **`sections.ini` du circuit** définit des
-`IN` / `OUT` / `TEXT` (« Tamburello »), et `ac.getTrackSectorName(progress)`
-de CSP lit très probablement ce fichier — à vérifier en jeu avant de le
-promettre. Ça donnerait un nom automatique neutre du type « 14 — Tamburello »
-pour qui pose quarante caméras sans en nommer une seule.
+## 📁 Files: two folders, two formats
 
-## 📁 Fichiers : deux dossiers, deux formats
+**CamTool 3 never writes into CamTool 2's folder.**
 
-**CamTool 3 n'écrit jamais dans le dossier de CamTool 2.**
-
-| Dossier | Rôle |
+| Folder | Role |
 |---|---|
-| `apps/python/CamTool_2/data/` | Les fichiers de l'utilisateur. **Lecture seule.** Hors git, certains ont des années. |
-| `apps/lua/CamTool3/data/` | Ce que CamTool 3 écrit. Créé à la première sauvegarde, ignoré par git. |
-
-Ouvrir un fichier CamTool 2 et le sauvegarder en fait une **copie** dans le
-dossier CamTool 3 ; l'original reste tel que CamTool 2 l'a laissé. C'est la
-migration à sens unique de `docs/legacy.md`, rendue visible dans le système de
-fichiers. Le panneau liste les deux, les siens d'abord, ceux de CamTool 2
-marqués — une fois qu'un fichier a été sauvé ici, c'est cette copie qu'on
-travaille.
-
-Raison concrète : CamTool 2 liste `*.json` de son dossier et **échouerait** à
-charger un document v1. Son chargeur parcourt les clés de premier niveau comme
-si c'étaient des listes de caméras, trébucherait sur `version` et
-`interpolation_mode`, avalerait l'exception et n'afficherait rien.
-
-### Reconnaître un fichier CamTool 2 d'un fichier CamTool 3
-
-`data.versionOf(raw)` : **absence de champ `version` = CamTool 2** (version 0).
-CamTool 2 n'a jamais écrit ce champ, CamTool 3 l'écrit toujours. La détection
-est donc fiable, et c'est elle qui déclenche la migration.
-
-### Version 2 : une caméra qui garde son identité
-
-Ajoutée avec le chantier du ruban, sur l'analyse du designer d'ATR et vérifiée
-dans le code : **le numéro affiché est le rang dans la liste, et le rang
-bouge.** `edit.addCamera` ajoute puis trie par `camera_in`, donc insérer une
-caméra entre la 5 et la 6 décale tout ce qui suit — « caméra 14 » devient 15,
-et avec elle chaque note et chaque repère mental.
-
-CamTool 2 a l'air d'avoir résolu ça : chaque caméra porte un `slot`. Mais
-`sort_cameras` fait `slot = i` à chaque tri
-([data.py:455](../apps/python/CamTool_2/classes/data.py)). C'est un rang mis en
-cache, pas une identité. **Il n'existait donc aucun identifiant stable.**
-
-- **`id`** — pour le programme. Ne change jamais, ne se répète jamais, survit
-  au tri, au renommage et à la sauvegarde. Le compteur `next_camera_id` vit
-  **sur le document** : le déduire des caméras présentes redonnerait au
-  prochain ajout l'`id` de la dernière supprimée.
-- **`name`** — pour l'utilisateur, **facultatif**. Un fichier où personne n'a
-  rien nommé est parfaitement normal : `data.cameraLabel` retombe sur le rang.
-  Le rang reste ce qu'un raccourci vise et ce que deux personnes se disent à
-  propos d'un bug.
-
-La migration est à sens unique comme les autres, et un fichier v2 sans `id`
-est **réparé** plutôt que cru.
-
-### ⚠️ La carte n'inverse PAS l'axe vertical
-
-Elle l'a fait, sur le raisonnement que l'écran grandit vers le bas alors que le
-monde non. Juste pour un monde droitier ; celui d'Assetto Corsa est **gaucher**,
-donc la carte sortait **en miroir** — un virage pris à gauche penchait à droite
-à l'écran. Théo l'a vu tout de suite, et c'est la seule façon dont ça pouvait se
-trancher : le raisonnement est précisément ce qui s'est trompé.
-
-Le test ne demande donc pas « où est le nord » mais **si le dessin tourne dans
-le même sens que la piste** — le signe de la transformation, vérifié aussi à
-plusieurs angles de rotation.
-
-### Les deux axes, à ne pas confondre
-
-- **`version`** — comment les valeurs sont **encodées** sur le disque. v0 : FOV
-  en `1/(fov+15)`. v1 : FOV en degrés. Migration testée, à sens unique.
-- **`interpolation_mode`** — quelles **maths de courbe** s'appliquent.
-  `legacy` reproduit CamTool 2, bizarreries comprises ; `fixed` applique les
-  corrections.
-
-Les collapser serait tentant et faux : migrer l'encodage ne doit pas changer
-les courbes d'un montage déjà fait. Un fichier CamTool 2 migré est donc
-**v1 + legacy**.
-
-**Les deux cases « legacy » du panneau de sondes ne sont plus des préférences.**
-`playback.applyMode` les dérive de `interpolation_mode` au chargement, et le
-panneau ATR affiche le mode et permet d'en changer volontairement. Réponse à
-la question « faut-il les cocher pour un fichier CamTool 2 ? » : **non, le
-fichier le dit**. Les cases restent dans le panneau de sondes comme outil de
-diagnostic.
-
-## Chantiers restants, par taille croissante
-
-1. ~~**Compléter `docs/ui-inventory.md`**~~ — **fait.** Il ne reste qu'un point,
-   la cadence d'échantillonnage des splines, et il demande le jeu : quinze
-   secondes de replay au ralenti avec `dev_record_trace`, le champ `rtm` de la
-   trace donne la réponse. Tout le reste est tranché, y compris le pas de
-   chaque paramètre, les deux diviseurs de réglage fin (`/5` et `/10`, sans
-   doute un accident), et le fait que `Focus point` et `FOV` échappent à la
-   règle générale.
-2. ~~**Caméras de stand**~~ — **fait, à confirmer en jeu** (`core/pitlane.lua`).
-   Voiture aux stands : seconde passe de sélection sur les seules caméras de
-   stand, la caméra de piste reste si le fichier n'en a aucune. « Aux stands »
-   se décide comme dans le legacy : par les `track_spline` et `pit_spline` du
-   fichier quand il a les deux (c'est le cas de Red Bull Ring), sinon par
-   `car.isInPitlane` de CSP. Un écart assumé avec Théo, la « dernière caméra »
-   (#8 du registre de `docs/legacy.md`). Le balayage, qui roule sur la piste,
-   ne voit toujours que 9 caméras sur 11 à Red Bull Ring : c'est normal.
-   La **carte** et le **ruban** les montrent avec le bouton `pit` (voir la
-   liste des écarts plus haut).
-3. ~~**Smart tracking**~~ — **rien à porter : la fonctionnalité est morte dans
-   CamTool 2.** L'idée : quand un adversaire passe à moins de 50 m de la
-   voiture suivie, décaler la visée entre les deux et ouvrir le FOV pour
-   cadrer le duel, avec 2,5 s de transition d'un adversaire à l'autre. Mais :
-   - son seul interrupteur est commenté (`ui/settings_layout.py` ~40 et ~47),
-     et `data.smart_tracking` part à `False` sans que rien le change ;
-   - activé, il lèverait aussitôt : `update_smart_tracking_values` lit un `x`
-     qui n'existe pas (`Camera.py` ~190, le paramètre s'appelle `the_x`),
-     avalé par `debug(e)` ;
-   - `calculate_cam_rot_to_smart_tracking_car` n'est appelée nulle part.
-
-   Aucun utilisateur ne l'a donc jamais eu. Le refaire serait une
-   **fonctionnalité nouvelle à concevoir** (réglages à trouver en jeu, place
-   dans l'UI, avis d'ATR), pas un rattrapage. Tranché avec Théo : hors release.
-4. ~~**`camera_use_specific_cam`**~~ — **fait** (`core/cameramode.lua`).
-   Le champ s'appelle `AC CAMERA` dans le panneau et affiche les noms de
-   CamTool 2 (« volant », « derrière », « cockpit »…) plutôt qu'un numéro.
-
-   **Ce que CSP a apporté** : `ac.setCurrentDrivableCamera` et
-   `ac.setCurrentCarCamera` prennent la caméra voulue. CamTool 2 ne pouvait
-   pas — pour la famille F1 il **appuyait sur F1 le bon nombre de fois**
-   depuis un décalage mémorisé (`CamMode.changeCamModeZero`), d'où la
-   synchronisation manuelle que l'utilisateur devait faire avant. Elle
-   disparaît.
-
-   **La sixième caméra de la famille F1 existe**, bien que
-   `ac.DrivableCamera` n'en nomme que cinq : `steering wheel` et `cockpit`
-   donnent bien deux vues différentes, vérifié en jeu. Voir `docs/legacy.md`.
-
-   Passer la main = demander la caméra **et** cesser d'écrire le transform :
-   `ownShare` à 0 laisse passer la vue d'AC à travers le grab qu'on garde,
-   donc reprendre la main est juste le remettre. Le changement se fait au
-   changement, pas à chaque frame, pour ne pas se battre avec quelqu'un qui
-   appuie sur F1.
-5. **L'UI** (maquette ATR) — le gros du travail, sans risque technique connu.
-   La carte est faite ; restent la bande de piste et l'édition depuis la carte
-   (voir la liste ordonnée de la section UI).
-6. **L'écriture de fichiers** — jusqu'ici volontairement hors périmètre. Voir la
-   migration à sens unique dans `docs/legacy.md` : on écrit toujours le format v1.
-
-### Réserves connues, non bloquantes
-
-- **Les champs sont vides tant qu'aucune caméra n'est choisie.** `atrCamera`
-  retombe sur `pbOut.activeCam`, qui n'existe que **caméra prise** (le calcul de
-  lecture sort tôt si la caméra n'est pas tenue). Sans ça, tous les champs
-  affichent `--` et aucun geste n'a de prise. Cliquer une caméra dans la bande
-  ou sur la carte les remplit, même sans prendre la caméra. À trancher : est-ce
-  qu'ouvrir un fichier devrait suffire à voir la caméra 1 ?
-
-- ~~**Mouse look**~~ — **porté, à confirmer en jeu** (`core/mouselook.lua`).
-  La note qui était ici décrivait la sonde 11 de la fenêtre de développement,
-  absente du zip : le vrai mouse look n'existait pas du tout pour
-  l'utilisateur. Il couvre les deux cas de CamTool 2 : caméra tenue (la
-  lecture du fichier cède la main en 1 s et la reprend en 2 s, position figée,
-  mise au point à 300 m, shake atténué) et **caméra libre d'AC** sans rien
-  tenir (orientée par `ac.setCameraDirection` / `ac.setCameraFOV`). Moyenne
-  glissante sur 60 échantillons, élan au relâchement, zoom Shift/Ctrl adouci.
-
-  Tranché avec Théo : touches **Alt / Shift / Ctrl par défaut**, réaffectables
-  (seule exception à « aucune touche par défaut ») ; calcul **calé sur le
-  temps**, pas sur les frames ; un clic sur une fenêtre ne tourne pas la
-  caméra. **Premier point à vérifier en jeu** : que `ac.ControlButton` accepte
-  un modificateur seul, et signale Shift quand Alt est déjà enfoncé — la
-  sonde « 9. Modifier keys » affiche maintenant les trois états vus par les
-  raccourcis à côté des états bruts.
-- **`transform_loc_strength`** n'est pas appliqué (il vaut 1.0 sur les 566
-  caméras de référence et n'est jamais keyframé, donc sans effet aujourd'hui).
-- **Sur un CSP sans `isTrackOpen` (0.2.11), une piste A-B est dessinée
-  fermée** : un trait relie ses deux bouts sur la carte. Repli voulu de la
-  PR #39 — mieux qu'une app qui ne s'ouvre pas. Le reste de l'app a été vérifié
-  en jeu sur 0.2.11 par Théo (charger une caméra, changer des valeurs,
-  déplacer le curseur). Aucune version minimale de CSP n'est déclarée dans le
-  manifest.
-
-## 🎯 Le ruban navigable — branche `replay-seek`
-
-**Deux zones, et le fond les distingue.** Une règle fine en haut — distances
-sur le tour, noms des portions quand le circuit en donne — et en dessous les
-segments de caméra comme avant. Le fond de la règle est ce qui fait le
-travail : il rend la coupure évidente sans un mot, ce qu'une coupure expliquée
-n'obtient jamais. Elle fait 16 px et non la dizaine demandée, parce qu'une
-ligne de texte en fait 13 et qu'une règle où l'on ne peut pas écrire une
-distance est une rangée de marques qui ne mesurent rien.
-
-**Un nom l'emporte sur un chiffre.** Les deux ne tiennent pas sur la même
-ligne : là où le circuit a nommé la portion, la distance abandonne son
-étiquette et garde sa marque. On lit le chiffre sur les marques voisines,
-c'est à ça qu'une règle sert.
-
-**Les noms viennent du fichier, pas d'une sonde.** `ac.getTrackSectorName`
-répond position par position ; la règle dessine un nom **en travers** de la
-portion qu'il couvre, donc il lui faut les bornes. `core/sections` fait le
-ménage dans ce que `ac.INIConfig.trackData('sections.ini')` rend : bornes à
-l'envers, nom fait de trois espaces, portion à cheval sur la ligne (coupée en
-deux, comme la caméra qui tient la ligne), valeur qui n'est pas un nombre.
-Fichier lu une fois par circuit.
-
-**La tête de lecture** traverse les deux zones, avec une poignée triangulaire
-dans la règle. Elle suit le replay toute seule. On la déplace en cliquant ou
-en glissant **n'importe où sur la règle** — viser cinq pixels de triangle
-avant que quoi que ce soit ne bouge est une épreuve d'adresse, pas un geste.
-Un clic est un glissé d'une frame, donc les deux sont le même code.
-
-**Le glissé est volontairement grossier** : un saut toutes les 100 ms, une
-seule sonde, aucune convergence. La recherche ordinaire sonde à **chaque
-frame** jusqu'à tomber juste — soit soixante repositionnements par seconde
-pendant un glissé, et pour rien, puisque le pointeur a bougé entre temps. Un
-atterrissage faux reste en place jusqu'au tick suivant ; d'ici là la boucle de
-frame a noté où on avait atterri, donc la correction est mieux informée qu'une
-seconde sonde ne l'aurait été. **L'atterrissage exact a lieu une fois, au
-relâchement.** Le son est coupé pour tout le geste, pas par saut — ce pour
-quoi le volume est sorti du `seekJob`.
-
-**Le clic ne déplace plus le replay, et Maj non plus.** L'état antérieur
-faisait clic = sélectionner *et* amener la voiture, Maj+clic pour s'en
-abstenir. Tranché par Théo : déplacer le replay à chaque sélection gêne la
-création de caméras — choisir une caméra à éditer n'est pas demander à aller
-la regarder — et un modificateur caché n'est connu que de son auteur. La
-carte suit la même règle : elle doit dire la même chose que le ruban ou
-aucune des deux ne peut être crue. « Bring the car here » reste au menu du
-clic droit, en toutes lettres.
-
-**Le double-clic garde partout le même sens : éditer le texte de l'élément.**
-Sur un champ, la valeur ; sur un segment, le nom. C'est la convention
-universelle, du gestionnaire de fichiers aux calques de Photoshop — donc pas
-de « double-clic = aller au début de la caméra », d'autant que le geste est
-déjà couvert deux fois, par Haut/Bas et par le menu du clic droit.
-
-**Le pont entre les deux mondes.** Le ruban parle en positions de piste, un
-replay s'adresse par numéro de frame, et rien dans le jeu ne convertit. Mais
-l'app lit déjà les deux côte à côte à chaque frame : `core/seek.lua` écrit la
-correspondance au fil de l'eau. Un casier par position quantifiée (1024, soit
-≈ 6,8 m sur Spa), les dernières frames où la voiture y est passée. Coût par
-frame : un multiply, un floor, une écriture. **Aucune allocation**, taille qui
-ne peut pas croître, index vidé si le replay ou la voiture change.
-
-**Plusieurs frames par casier, et c'est tout l'enjeu.** Un replay, ce sont des
-tours sur les mêmes positions : « amener la voiture ici » veut dire le passage
-**le plus proche dans le temps**, jamais le premier tour. Une frame par casier
-répondrait toujours le premier — ce qui a l'air juste sur un replay d'un tour
-et renvoie au début sur tous les vrais.
-
-**Zone jamais jouée** : estimer, sauter, lire l'écart, corriger, cinq essais au
-plus. Chaque sondage enrichit l'index. Sans convergence, on reste **au plus
-proche atteint** et la ligne de statut le dit — jamais de saut silencieux.
-
-**Deux pièges trouvés par les tests, pas par la lecture :**
-
-- **Le plus court chemin n'est pas toujours disponible.** Près du début d'un
-  replay, le passage le plus proche est souvent *avant* la frame zéro ; borner
-  à zéro laissait la recherche collée contre le mur à se répéter. Quand le
-  court chemin sort du replay, on prend le long, qui est le même endroit un
-  tour plus tard.
-- **Une voiture à l'arrêt** occupe des milliers de frames dans un casier : un
-  seul passage, une seule entrée, sinon elle chasse tous les vrais tours.
-
-**Échap est laissé au jeu.** Il quitte le replay, et l'app *peut* le retenir
-(`ui.captureKeyboard`, essayé et fonctionnel) — mais retenir la touche entraîne
-la main à la chercher, dans une application où la même touche, un instant plus
-tard sans champ ouvert, met fin à la session **avec toutes les caméras non
-sauvegardées**. Un geste d'annulation ne vaut pas ce risque : tranché par
-Théo. On annule un glissé au **clic droit**, une saisie en **cliquant
-ailleurs**. Écart assumé avec le contrat du designer, noté dedans.
-
-**Ce que ça ne fait pas** : aucune entrée d'annulation. Déplacer le replay
-n'est pas une modification de données.
-
-Le son est coupé pendant les sauts (CamTool 2 avait des artefacts sur les
-changements de position), sauf si la sonde audio tient déjà le volume.
-
-## ⌨️ Raccourcis clavier et indicateur de lecture
-
-**Les raccourcis** parcourent les keyframes et les caméras, et **déplacent
-la tête de lecture** — exactement les touches de
-saut d'un point de montage à l'autre de Premiere et de Resolve. Aux extrémités
-ça **s'arrête** — boucler ferait repartir un tour en arrière sous une touche
-maintenue, et l'ordre est la seule chose qu'un set de caméras possède.
-
-⚠️ **Aucun n'a de touche par défaut, et c'est le point important.** C'étaient
-les quatre flèches, ce qui se lit bien sur le papier — une flèche saute au
-point de montage suivant, comme partout. Ici c'est faux : ce qu'on passe la
-session à faire, c'est **voler en caméra libre** pour placer un plan, et la
-caméra libre d'AC se déplace aux flèches. Chaque appui destiné à bouger la vue
-déplaçait aussi la sélection et emmenait le replay avec elle. Trouvé par Théo
-en posant sa deuxième caméra.
-
-Aucune touche libre évidente pour les remplacer — la caméra libre a les
-flèches, WASD et la souris —, donc ils sont déclarés, listés dans le panneau
-`?`, et c'est à qui en veut de choisir. **Les noms ont changé en même temps que
-les défauts** : `ac.ControlButton` retient une affectation sous son nom, donc
-retirer le défaut ne fait rien pour qui a déjà l'ancienne enregistrée — c'est-
-à-dire exactement la personne qui a signalé le problème. Un nom neuf est une
-entrée neuve, sans touche.
-
-⚠️ **Les quatre variantes Maj ont été supprimées.** Elles parcouraient sans
-déplacer le replay : la moitié clavier du Maj+clic du ruban. Le clic ne
-déplace plus rien, elles n'avaient donc plus de quoi s'abstenir. Qui les avait
-affectées garde quatre entrées mortes dans `controls.ini` — sans effet, et
-moins coûteux que de traîner un raccourci qui fait ce que fait la touche
-seule.
-
-**Par `ac.ControlButton`, jamais par un hook clavier.** Le mécanisme de
-CamTool 2 est vérifiable dans son code : `classes/hotkey.py` appelle
-`keyboard.add_hotkey`, et la bibliothèque `keyboard/` vendorisée installe un
-**hook bas niveau global** (`WH_KEYBOARD_LL`). Toutes les touches de la machine
-y passent avant d'arriver à leur destinataire, et le callback tourne dans le
-Python 3.3 embarqué d'AC — occupé à chaque frame par `acUpdate`. C'est dans le
-chemin de **toutes** les touches, y compris pour qui n'utilise pas l'app.
-
-`ac.ControlButton` n'a rien dans ce chemin : AC lit ses entrées comme
-d'habitude et nous dit qu'une affectation qu'il connaît déjà s'est déclenchée.
-Notre coût est une poignée de comparaisons **dans notre frame**, pas dans celle
-du clavier.
-
-C'est bien l'issue **#34**, et sa cause est confirmée par l'auteur lui-même
-dans le fil. Le registre de `docs/legacy.md` la documente maintenant, avec le
-second problème que le fil mélange au premier. Les touches sont des **défauts** : elles vivent dans
-`controls.ini` et se réaffectent depuis le panneau `?`, section SHORTCUTS,
-avec le widget de CSP.
-
-⚠️ **Le piège, traité en un seul endroit** : quand un champ a le clavier,
-Espace écrit un espace et les flèches déplacent le curseur. `shortcuts.pressed`
-vérifie `wantCaptureKeyboard` une fois pour tous les raccourcis, présents et à
-venir — CamTool 2 gérait ça avec ses propres drapeaux et se trompait par
-endroits.
-
-**L'indicateur ▶ / ⏸** partage la ligne de l'en-tête, sans l'agrandir. Il
-**lit** et ne commande pas : `ac.getGameDeltaT()` rend zéro quand le sim ou le
-replay est en pause, donc il est juste quelle que soit l'origine — barre d'AC,
-autre app. Une hystérésis de trois frames évite qu'il clignote, parce qu'une
-icône qui clignote est le même mensonge dit plus vite.
-
-**Pas de bouton lecture/pause**, et c'est écrit dans le tableau DLL de
-`docs/legacy.md` : aucune API CSP ne met un replay en pause. Le seul
-contournement — CamTool pilotant le curseur en permanence — changerait le
-comportement du replay pour tout le monde. Écarté par Théo.
-
-## 🚫 Plus d'infobulles
-
-Tranché par Théo devant le jeu, et la raison se généralise : **une bulle
-s'affiche par-dessus le panneau qu'elle explique**. Ce qu'elle recouvre, c'est
-la ligne sous le curseur et ses voisines — précisément ce qu'on regarde
-pendant qu'on glisse une valeur. Une aide qui cache le travail n'est pas une
-aide.
-
-Aucune phrase n'est perdue : les 32 sont écrites et les 32 atteignent l'écran,
-dans la **ligne de statut**, toujours visible, qui ne coûte pas un pixel de
-hauteur et porte maintenant aussi les gestes — la seconde moitié de ce que la
-bulle contenait. Le délai, qui n'existait que pour empêcher les bulles de
-clignoter, part avec.
-
-Le nom de fichier et l'indicateur ▶/⏸ en avaient chacun une, et celle du nom
-de fichier tombait pile sur le ruban. Un test balaie le panneau entier : il
-échoue si quoi que ce soit en affiche encore une. L'écart est noté dans
-`docs/ui-interactions.md`, à côté de celui sur Échap.
-
-**Les affectations clavier ont leur propre bouton `keys`**, à côté du `?`.
-Elles pendaient au bout de la légende, au motif que celui qui lit ce que fait
-une touche est là où il voudra la changer — c'était l'inverse : ce sont deux
-courses, et les affectations n'étaient atteignables qu'en ouvrant un mur de
-texte sur les losanges. Un seul des deux panneaux s'ouvre à la fois.
-
-## 🔎 Trois manques trouvés par l'usage
-
-Aucun n'était visible hors jeu, et tous les trois venaient d'un geste de
-CamTool 2 qu'on avait perdu sans s'en rendre compte.
-
-**Les champs montrent la caméra vivante.** Un paramètre sans valeur affichait
-`--`, y compris en caméra libre — donc on épinglait avec le losange quelque
-chose qu'on ne voyait pas. C'est pourtant *le* geste sur lequel l'outil est
-bâti : placer la vue, puis l'épingler. `liveValue` lit maintenant la caméra du
-jeu (`ac.getCameraPosition`, `getCameraForward`, `getCameraFOV`) quand la
-lecture n'a rien à dire, et le champ l'affiche **en gris** : ce n'est pas
-encore la valeur de cette caméra, le losange est ce qui la fait devenir.
-
-Roulis et distance de mise au point n'ont pas de lecture : AC donne un vecteur
-et non un angle, et rien ne dit sur quoi l'objectif fait le point. Ils restent
-à `--` plutôt que d'inventer un zéro.
-
-**Créer un fichier depuis rien.** Tous les chemins d'entrée passaient par le
-chargement : une session fraîche ne pouvait travailler que sur le set de
-quelqu'un d'autre, et `+cam` répondait « charge un fichier d'abord » — vrai et
-d'aucune aide, puisqu'il n'y avait aucun fichier à soi. **Double-cliquer le nom
-sans rien de chargé crée le fichier** (`data.newDocument`), et le préfixe de la
-piste est ajouté s'il manque, sans quoi le fichier n'aurait jamais été reproposé
-sur ce circuit.
-
-### Les noms de fichiers ne montrent plus que le nom
-
-`spa_-theo.json`, c'est trois choses collées : la piste, le nom choisi, le
-format. Une seule appartient à l'utilisateur. Le panneau montrait la chaîne
-entière **et la donnait au champ qui renomme** — donc le préfixe et
-l'extension, modifiables, dans une boîte qui demande un nom, et en effacer un
-bout produit un fichier que l'app ne reproposera jamais sur cette piste.
-
-`core/filename` sépare et recolle, en supposant que ce qui a été tapé peut être
-n'importe quoi : un préfixe et une extension qu'on venait de voir, l'un des
-deux en double, un slash égaré, un point final que Windows mange en silence.
-Un nom qui ne reste rien une fois nettoyé est refusé plutôt qu'écrit en
-`.json`.
-
-Et **la position de parcours suit la sauvegarde**. Nommer un set, c'est ce qui
-le rend vôtre ; laisser les flèches où elles étaient faisait que le fichier
-qu'on venait d'écrire avait l'air de ne pas exister.
-
-### `+cam` peut être la première chose qu'on fait
-
-`+cam` sans fichier répondait « no file yet ». Vrai, et sans aide : nommer un
-fichier est une corvée de machine, demandée au seul moment où personne n'en
-veut — celui où on regarde le virage. `+cam` crée donc le set, le bandeau dit
-« unsaved set », et `Save` **ouvre le champ de nom** au lieu de refuser.
-
-**Sauvegarder sous un nom** : il n'y en avait aucun moyen. `Save` écrasait le
-fichier chargé, donc un set ne pouvait jamais devenir le vôtre. **Double-clic
-sur le nom de fichier** — le même geste que renommer une caméra sur le ruban,
-appliqué à la chose dont il change le nom.
-
-**Les boutons `+cam` / `-cam` sont revenus.** Le menu au clic droit reste : il
-sait *où* on visait. Mais il coûte un clic pour le cas courant, et Théo a
-raison qu'un clic compte dans un geste fait quarante fois. Donc : boutons pour
-« ici et maintenant », menu pour « à cet endroit précis ».
-
-## 🏷️ Le numéro sur le segment, le nom dans la ligne de statut
-
-**Le segment porte son numéro, et rien d'autre ; le nom va dans la ligne de
-statut.** Aujourd'hui l'étiquette a trois états — le nom s'il tient, sinon le
-numéro s'il tient, sinon rien, sauf celui sous le curseur écrit au-dessus du
-ruban — et rien à l'écran ne dit dans lequel on est. *« Ce n'est pas clair de
-parfois afficher un numéro, parfois le nom »*, et c'est juste : un libellé qui
-change de nature selon la place ne se lit pas, il se devine. Le numéro reste
-parce que c'est lui qui rend un set **dénombrable** ; le nom a désormais un
-endroit qui ne manque jamais de place.
-
-**Un segment trop fin même pour un chiffre reste vide**, et ça ne coûte rien :
-il garde sa teinte et son trait de relais, donc il se voit et se clique, et le
-survoler le nomme. Ce qui part, c'est l'écriture du nom **au-dessus** du ruban
-quand le segment était trop étroit — le troisième état, celui qui empiétait sur
-la ligne des losanges.
-
-**Le même nom au survol de la carte.** Réponse à la question de Théo : oui,
-mais **pas écrit sur le tracé**. Un tracé est une courbe, un nom un rectangle ;
-les poser l'un sur l'autre demande de faire tourner le texte ou de tirer un
-trait de rappel, deux choses qui coûtent cher et se lisent mal sur un circuit
-qui se replie sur lui-même comme Spa. La carte sait déjà quelle caméra est sous
-le curseur — elle dessine l'anneau de survol avec —, donc le nom part dans la
-**ligne de statut**, la même que celle du ruban. Un seul endroit pour la même
-question, quelle que soit la surface survolée. Un test échoue si la carte
-écrit quoi que ce soit sur le tracé.
-
-## 🛑 Charger ne détruit plus en silence — issue #26
-
-Charger un fichier remplace tout le document et vide la pile d'annulation :
-aucun retour possible. Et le bouton qui le fait est celui qu'on clique pour
-lire quel fichier est ouvert. Le ticket le dit mieux : *« si l'utilisateur a
-commencé à créer des caméras et appuie par accident, il perd tout »*.
-
-Donc : **s'il y a du travail non sauvé, le premier clic arme et le second
-charge**, comme Reset le fait déjà. Armé, le bouton le dit lui-même
-(`lose changes? <nom>`) plutôt que de le murmurer dans la ligne de statut —
-c'est la leçon que Reset avait déjà coûtée. Ce qui compte comme « non sauvé »
-est la profondeur de la pile d'annulation, c'est-à-dire **le même signal que
-l'étoile de `Save *`** : les deux ne peuvent pas se contredire.
-
-**Un trou trouvé en chemin, dans Reset.** L'annulation de la question testait
-`next(actions) ~= nil` — or `hint` est une action, et elle est posée à chaque
-frame où le pointeur est quelque part sur le ruban ou sur l'indicateur de
-lecture. Une confirmation armée se désarmait donc toute seule dès que la
-souris traversait le panneau — ce qu'elle fait pour revenir au bouton.
-`actedOn` ignore `hint`, et un test tombe si la règle revient en arrière.
-
-**Ce que ça ne fait pas** : les flèches `<` `>` ne chargent rien, elles
-déplacent seulement la position de parcours — rien à confirmer de ce côté.
-
-## 🔍 #16 — deux causes mesurées et corrigées, **et le symptôme reste**
-
-⚠️ **Ne pas marquer #16 résolu.** Théo a testé après les deux corrections
-ci-dessous : *« parfois je n'ai pas de glissement, parfois oui, c'est difficile
-à dire ce qui le cause »*. Ce qui est écrit ici est donc ce qu'on **sait**, pas
-la solution.
-
-### Ce que la caméra vise
-
-Pas la voiture : un mélange bâti sur ses **50 dernières positions**
-(`core/tracking`). C'est ce qui rend le panoramique fluide, et c'est le portage
-exact de `Camera.calculate_cam_rot_to_tracking_car`. La cible vaut
-`voiture + 0,1 × (voiture − moyenne)`.
-
-Deux moments remplissent ce tampon de positions qui ne veulent plus rien dire,
-et les deux étaient des défauts réels.
-
-### 1. Après un saut de replay — corrigé, 1 à 3°
-
-Le tampon n'était jamais vidé quand le replay bougeait. La frame d'après, les
-50 positions parlent encore d'un endroit que la voiture a quitté. `50 frames`
-pour s'en remettre, `49 m` d'erreur de visée à la première pour un saut de
-500 m.
-
-**Mais ce qui compte est l'angle, pas la distance** — le décalage pointe *le
-long* du saut :
-
-| Saut | Erreur angulaire |
+| `apps/python/CamTool_2/data/` | The user's files. **Read-only.** Outside git, some are years old. |
+| `apps/lua/CamTool3/data/` | What CamTool 3 writes. Created on the first save, ignored by git. |
+
+Opening a CamTool 2 file and saving it makes a **copy** in the CamTool 3
+folder; the original stays as CamTool 2 left it. It is the one-way migration
+of `docs/legacy.md`, made visible in the file system. The panel lists both,
+its own first, the CamTool 2 ones marked — once a file has been saved here,
+that copy is what we work on.
+
+Concrete reason: CamTool 2 lists the `*.json` of its folder and **would fail**
+to load a v1 document. Its loader walks the top-level keys as if they were
+camera lists, would stumble on `version` and `interpolation_mode`, swallow the
+exception and display nothing.
+
+### Telling a CamTool 2 file from a CamTool 3 file
+
+`data.versionOf(raw)`: **absence of a `version` field = CamTool 2** (version
+0). CamTool 2 never wrote this field, CamTool 3 always writes it. The
+detection is therefore reliable, and it is what triggers the migration.
+
+### Version 2: a camera that keeps its identity
+
+Added with the ribbon work item, on the ATR designer's analysis and verified
+in the code: **the displayed number is the rank in the list, and the rank
+moves.** `edit.addCamera` appends then sorts by `camera_in`, so inserting a
+camera between the 5th and the 6th shifts everything after it — "camera 14"
+becomes 15, and with it every note and every mental marker.
+
+CamTool 2 seems to have solved this: each camera carries a `slot`. But
+`sort_cameras` does `slot = i` on every sort
+([data.py:455](../apps/python/CamTool_2/classes/data.py)). It is a cached
+rank, not an identity. **There was therefore no stable identifier.**
+
+- **`id`** — for the program. Never changes, never repeats, survives sorting,
+  renaming and saving. The `next_camera_id` counter lives **on the document**:
+  deriving it from the cameras present would give the next addition the `id`
+  of the last deleted one.
+- **`name`** — for the user, **optional**. A file where nobody named anything
+  is perfectly normal: `data.cameraLabel` falls back to the rank. The rank
+  remains what a shortcut targets and what two people talk about when
+  discussing a bug.
+
+The migration is one-way like the others, and a v2 file without an `id` is
+**repaired** rather than trusted.
+
+### ⚠️ The map does NOT flip the vertical axis
+
+It did, on the reasoning that the screen grows downwards whereas the world
+does not. Fine for a right-handed world; Assetto Corsa's is **left-handed**,
+so the map came out **mirrored** — a left-hand corner leaned right on screen.
+Théo saw it immediately, and that is the only way it could be settled: the
+reasoning is precisely what was wrong.
+
+The test therefore does not ask "where is north" but **whether the drawing
+turns in the same direction as the track** — the sign of the transformation,
+also checked at several rotation angles.
+
+### The two axes, not to be confused
+
+- **`version`** — how values are **encoded** on disk. v0: FOV as `1/(fov+15)`.
+  v1: FOV in degrees. Migration tested, one-way.
+- **`interpolation_mode`** — which **curve maths** apply. `legacy` reproduces
+  CamTool 2, quirks included; `fixed` applies the corrections.
+
+Collapsing them would be tempting and wrong: migrating the encoding must not
+change the curves of an edit already made. A migrated CamTool 2 file is
+therefore **v1 + legacy**.
+
+**The two "legacy" checkboxes in the probes panel are no longer preferences.**
+`playback.applyMode` derives them from `interpolation_mode` on load, and the
+ATR panel shows the mode and lets you change it deliberately. Answer to the
+question "should they be ticked for a CamTool 2 file?": **no, the file says
+so.** The checkboxes remain in the probes panel as a diagnostic tool.
+
+## Remaining work items, by increasing size
+
+1. ~~**Complete `docs/ui-inventory.md`**~~ — **done.** Only one point remains,
+   the spline sampling rate, and it requires the game: fifteen seconds of
+   slow-motion replay with `dev_record_trace`, the `rtm` field of the trace
+   gives the answer. Everything else is settled, including the step of each
+   parameter, the two fine-setting divisors (`/5` and `/10`, probably an
+   accident), and the fact that `Focus point` and `FOV` escape the general
+   rule.
+2. ~~**Pit cameras**~~ — **done, to confirm in game** (`core/pitlane.lua`).
+   Car in the pits: second selection pass over the pit cameras only, the track
+   camera remains if the file has none. "In the pits" is decided as in the
+   legacy: by the `track_spline` and `pit_spline` of the file when it has both
+   (which is the case for Red Bull Ring), otherwise by CSP's
+   `car.isInPitlane`. A deliberate divergence from Théo, the "last camera" (#8
+   of the `docs/legacy.md` register). The sweep, which runs on the track,
+   still only sees 9 cameras out of 11 at Red Bull Ring: that is normal. The
+   **map** and the **ribbon** show them with the `pit` button (see the
+   divergence list above).
+3. ~~**Smart tracking**~~ — **nothing to port: the feature is dead in CamTool
+   2.** The idea: when an opponent comes within 50 m of the followed car,
+   shift the aim between the two and open the FOV to frame the duel, with a
+   2.5 s transition from one opponent to the other. But:
+   - its only switch is commented out (`ui/settings_layout.py` ~40 and ~47),
+     and `data.smart_tracking` starts at `False` with nothing changing it;
+   - enabled, it would raise immediately: `update_smart_tracking_values` reads
+     an `x` that does not exist (`Camera.py` ~190, the parameter is called
+     `the_x`), swallowed by `debug(e)`;
+   - `calculate_cam_rot_to_smart_tracking_car` is not called anywhere.
+
+   No user has therefore ever had it. Redoing it would be a **new feature to
+   design** (settings to find in game, place in the UI, ATR opinion), not a
+   catch-up. Settled with Théo: out of the release.
+4. ~~**`camera_use_specific_cam`**~~ — **done** (`core/cameramode.lua`). The
+   field is called `AC CAMERA` in the panel and displays CamTool 2's names
+   ("steering wheel", "behind", "cockpit"…) rather than a number.
+
+   **What CSP brought**: `ac.setCurrentDrivableCamera` and
+   `ac.setCurrentCarCamera` take the camera you want. CamTool 2 could not —
+   for the F1 family it **pressed F1 the right number of times** from a
+   memorised offset (`CamMode.changeCamModeZero`), hence the manual
+   synchronisation the user had to do beforehand. It disappears.
+
+   **The sixth camera of the F1 family exists**, although `ac.DrivableCamera`
+   only names five: `steering wheel` and `cockpit` do give two different
+   views, verified in game. See `docs/legacy.md`.
+
+   Handing over = requesting the camera **and** ceasing to write the
+   transform: `ownShare` at 0 lets AC's view through the grab we keep, so
+   taking back control is just putting it back. The change happens on change,
+   not every frame, so as not to fight with someone pressing F1.
+5. **The UI** (ATR mockup) — the bulk of the work, with no known technical
+   risk. The map is done; the track strip and editing from the map remain (see
+   the ordered list of the UI section).
+6. **File writing** — so far deliberately out of scope. See the one-way
+   migration in `docs/legacy.md`: we always write the v1 format.
+
+### Known caveats, non-blocking
+
+- **The fields are empty until a camera is chosen.** `atrCamera` falls back on
+  `pbOut.activeCam`, which only exists **once a camera is taken** (the
+  playback computation exits early if the camera is not held). Without that,
+  all fields display `--` and no gesture has any grip. Clicking a camera in
+  the strip or on the map fills them, even without taking the camera. To
+  settle: should opening a file be enough to see camera 1?
+
+- ~~**Mouse look**~~ — **ported, to confirm in game** (`core/mouselook.lua`).
+  The note that was here described probe 11 of the development window, absent
+  from the zip: the real mouse look did not exist at all for the user. It
+  covers both cases of CamTool 2: camera held (the file playback hands over in
+  1 s and takes it back in 2 s, position frozen, focus at 300 m, shake
+  attenuated) and **AC free camera** without holding anything (oriented by
+  `ac.setCameraDirection` / `ac.setCameraFOV`). Sliding average over 60
+  samples, momentum on release, softened Shift/Ctrl zoom.
+
+  Settled with Théo: keys **Alt / Shift / Ctrl by default**, reassignable (the
+  only exception to "no default key"); computation **timed to the clock**, not
+  to frames; a click on a window does not turn the camera. **First point to
+  check in game**: that `ac.ControlButton` accepts a lone modifier, and
+  reports Shift when Alt is already held — the "9. Modifier keys" probe now
+  displays the three states seen by the shortcuts next to the raw states.
+- **`transform_loc_strength`** is not applied (it is 1.0 on the 566 reference
+  cameras and is never keyframed, so has no effect today).
+- **On a CSP without `isTrackOpen` (0.2.11), an A-B track is drawn closed**: a
+  line joins its two ends on the map. Deliberate fallback of PR #39 — better
+  than an app that does not open. The rest of the app was verified in game on
+  0.2.11 by Théo (loading a camera, changing values, moving the slider). No
+  minimum CSP version is declared in the manifest.
+
+## 🎯 The navigable ribbon — branch `replay-seek`
+
+**Two zones, and the background distinguishes them.** A thin rule at the top —
+distances along the lap, names of the portions when the circuit provides them
+— and below, the camera segments as before. The background of the rule is what
+does the work: it makes the cut obvious without a word, which an explained cut
+never achieves. It is 16 px and not the ten-odd requested, because a line of
+text is 13 and a rule where you cannot write a distance is a row of marks that
+measure nothing.
+
+**A name wins over a number.** The two do not fit on the same line: where the
+circuit has named the portion, the distance abandons its label and keeps its
+mark. You read the number on the neighbouring marks, that is what a rule is
+for.
+
+**The names come from the file, not from a probe.** `ac.getTrackSectorName`
+answers position by position; the rule draws a name **across** the portion it
+covers, so it needs the bounds. `core/sections` cleans up what
+`ac.INIConfig.trackData('sections.ini')` returns: reversed bounds, a name made
+of three spaces, a portion straddling the line (split in two, like the camera
+that holds the line), a value that is not a number. File read once per
+circuit.
+
+**The playhead** crosses both zones, with a triangular handle in the rule. It
+follows the replay on its own. You move it by clicking or dragging **anywhere
+on the rule** — aiming at five pixels of triangle before anything moves is a
+test of dexterity, not a gesture. A click is a one-frame drag, so the two are
+the same code.
+
+**The drag is deliberately coarse**: one jump every 100 ms, a single probe, no
+convergence. Ordinary seeking probes at **every frame** until it lands right —
+that is sixty repositionings per second during a drag, and for nothing, since
+the pointer moved in between. A wrong landing stays in place until the next
+tick; by then the frame loop has noted where we landed, so the correction is
+better informed than a second probe would have been. **The exact landing
+happens once, on release.** Sound is muted for the whole gesture, not per jump
+— which is why the volume was taken out of the `seekJob`.
+
+**The click no longer moves the replay, and neither does Shift.** The previous
+state made click = select *and* bring the car, Shift+click to abstain. Settled
+by Théo: moving the replay on every selection hinders camera creation —
+choosing a camera to edit is not asking to go and look at it — and a hidden
+modifier is known only to its author. The map follows the same rule: it must
+say the same thing as the ribbon or neither can be trusted. "Bring the car
+here" remains in the right-click menu, in so many words.
+
+**The double-click keeps the same meaning everywhere: edit the text of the
+item.** On a field, the value; on a segment, the name. It is the universal
+convention, from the file manager to Photoshop layers — so no "double-click =
+go to the start of the camera", especially since the gesture is already
+covered twice, by Up/Down and by the right-click menu.
+
+**The bridge between the two worlds.** The ribbon speaks in track positions, a
+replay is addressed by frame number, and nothing in the game converts. But the
+app already reads both side by side every frame: `core/seek.lua` writes the
+correspondence as it goes. One slot per quantised position (1024, i.e. ≈ 6.8 m
+at Spa), the last frames where the car passed there. Cost per frame: a
+multiply, a floor, a write. **No allocation**, a size that cannot grow, an
+index cleared if the replay or the car changes.
+
+**Several frames per slot, and that is the whole point.** A replay is laps
+over the same positions: "bring the car here" means the **nearest passage in
+time**, never the first lap. One frame per slot would always answer the first
+— which looks right on a one-lap replay and sends you back to the start on
+every real one.
+
+**Zone never played**: estimate, jump, read the gap, correct, five attempts at
+most. Each probe enriches the index. Without convergence, we stay at **the
+nearest reached** and the status line says so — never a silent jump.
+
+**Two traps found by the tests, not by reading:**
+
+- **The shortest path is not always available.** Near the start of a replay,
+  the nearest passage is often *before* frame zero; clamping at zero left the
+  search stuck against the wall repeating itself. When the short path leaves
+  the replay, we take the long one, which is the same place one lap later.
+- **A car at a standstill** occupies thousands of frames in a slot: one
+  passage, one entry, otherwise it chases away all the real laps.
+
+**Escape is left to the game.** It quits the replay, and the app *can* hold it
+(`ui.captureKeyboard`, tried and functional) — but holding the key leads the
+hand to look for it, in an application where the same key, an instant later
+with no field open, ends the session **with all unsaved cameras**. An undo
+gesture is not worth that risk: settled by Théo. A drag is cancelled with a
+**right-click**, an entry by **clicking elsewhere**. Deliberate divergence
+from the designer's contract, noted in it.
+
+**What it does not do**: no undo entry. Moving the replay is not a data
+modification.
+
+Sound is muted during jumps (CamTool 2 had artefacts on position changes),
+unless the audio probe already holds the volume.
+
+## ⌨️ Keyboard shortcuts and playback indicator
+
+**The shortcuts** walk through keyframes and cameras, and **move the
+playhead** — exactly the jump keys from one edit point to the next in Premiere
+and Resolve. At the ends it **stops** — looping would send a lap backwards
+under a held key, and order is the only thing a camera set possesses.
+
+⚠️ **None has a default key, and that is the important point.** They were the
+four arrows, which reads well on paper — an arrow jumps to the next edit
+point, as everywhere. Here it is wrong: what you spend the session doing is
+**flying in free camera** to place a shot, and AC's free camera moves with the
+arrows. Every press intended to move the view also moved the selection and
+took the replay with it. Found by Théo while placing his second camera.
+
+No obvious free key to replace them — the free camera has the arrows, WASD and
+the mouse —, so they are declared, listed in the `?` panel, and whoever wants
+them picks. **The names changed at the same time as the defaults**:
+`ac.ControlButton` retains a binding under its name, so removing the default
+does nothing for anyone who already has the old one registered — that is,
+exactly the person who reported the problem. A new name is a new entry, with
+no key.
+
+⚠️ **The four Shift variants have been removed.** They walked through without
+moving the replay: the keyboard half of the ribbon's Shift+click. The click no
+longer moves anything, so they no longer had anything to abstain from. Whoever
+had bound them keeps four dead entries in `controls.ini` — no effect, and less
+costly than dragging along a shortcut that does what the key alone does.
+
+**Through `ac.ControlButton`, never through a keyboard hook.** CamTool 2's
+mechanism is verifiable in its code: `classes/hotkey.py` calls
+`keyboard.add_hotkey`, and the vendored `keyboard/` library installs a
+**global low-level hook** (`WH_KEYBOARD_LL`). All the keys of the machine pass
+through it before reaching their recipient, and the callback runs in AC's
+embedded Python 3.3 — busy every frame with `acUpdate`. It is in the path of
+**all** keys, including for those who do not use the app.
+
+`ac.ControlButton` has nothing in that path: AC reads its inputs as usual and
+tells us that a binding it already knows has triggered. Our cost is a handful
+of comparisons **in our frame**, not in the keyboard's.
+
+It is indeed issue **#34**, and its cause is confirmed by the author himself
+in the thread. The `docs/legacy.md` register now documents it, with the second
+problem the thread mixes with the first. The keys are **defaults**: they live
+in `controls.ini` and are rebound from the `?` panel, SHORTCUTS section, with
+CSP's widget.
+
+⚠️ **The trap, handled in a single place**: when a field has the keyboard,
+Space writes a space and the arrows move the cursor. `shortcuts.pressed`
+checks `wantCaptureKeyboard` once for all shortcuts, present and future —
+CamTool 2 handled this with its own flags and got it wrong in places.
+
+**The ▶ / ⏸ indicator** shares the header line, without enlarging it. It
+**reads** and does not command: `ac.getGameDeltaT()` returns zero when the sim
+or the replay is paused, so it is correct whatever the origin — AC bar,
+another app. A three-frame hysteresis prevents it from blinking, because a
+blinking icon is the same lie told faster.
+
+**No play/pause button**, and it is written in the DLL table of
+`docs/legacy.md`: no CSP API pauses a replay. The only workaround — CamTool
+driving the slider permanently — would change the replay's behaviour for
+everyone. Ruled out by Théo.
+
+## 🚫 No more tooltips
+
+Settled by Théo in front of the game, and the reason generalises: **a bubble
+displays on top of the panel it explains**. What it covers is the line under
+the cursor and its neighbours — precisely what you look at while dragging a
+value. A help that hides the work is not a help.
+
+No sentence is lost: the 32 are written and the 32 reach the screen, in the
+**status line**, always visible, which costs not a pixel of height and now
+also carries the gestures — the second half of what the bubble contained. The
+delay, which only existed to stop the bubbles blinking, goes with it.
+
+The file name and the ▶/⏸ indicator each had one, and the file name's fell
+right on the ribbon. A test sweeps the whole panel: it fails if anything still
+displays one. The divergence is noted in `docs/ui-interactions.md`, next to
+the one about Escape.
+
+**The key bindings have their own `keys` button**, next to the `?`. They hung
+at the end of the legend, on the grounds that whoever reads what a key does is
+where they will want to change it — it was the opposite: those are two
+separate errands, and the bindings were only reachable by opening a wall of
+text on the diamonds. Only one of the two panels opens at a time.
+
+## 🔎 Three gaps found by usage
+
+None of them was visible outside the game, and all three came from a CamTool 2
+gesture that had been lost without anyone noticing.
+
+**The fields show the live camera.** A parameter with no value displayed `--`,
+including in free camera — so you pinned with the diamond something you could
+not see. Yet that is *the* gesture the tool is built on: place the view, then
+pin it. `liveValue` now reads the game camera (`ac.getCameraPosition`,
+`getCameraForward`, `getCameraFOV`) when the reading has nothing to say, and
+the field displays it **in grey**: it is not yet this camera's value, the
+diamond is what makes it become one.
+
+Roll and focus distance have no reading: AC gives a vector, not an angle, and
+nothing says what the lens is focusing on. They stay at `--` rather than
+inventing a zero.
+
+**Creating a file from nothing.** Every entry path went through loading: a
+fresh session could only work on someone else's set, and `+cam` answered "load
+a file first" — true and of no help, since there was no file of your own.
+**Double-clicking the name with nothing loaded creates the file**
+(`data.newDocument`), and the track prefix is added if missing, without which
+the file would never have been offered again on that circuit.
+
+### File names no longer show anything but the name
+
+`spa_-theo.json` is three things stuck together: the track, the chosen name,
+the format. Only one belongs to the user. The panel showed the whole string
+**and gave it to the field that renames** — so the prefix and the extension,
+editable, inside a box that asks for a name, and deleting a piece of it
+produces a file that the app will never offer again on that track.
+
+`core/filename` separates and reassembles, assuming that what was typed can be
+anything: a prefix and an extension just seen, one of the two duplicated, a
+stray slash, a trailing dot that Windows silently swallows. A name that leaves
+nothing once cleaned up is refused rather than written as `.json`.
+
+And **the browsing position follows the save.** Naming a set is what makes it
+yours; leaving the arrows where they were made the file just written look as
+if it did not exist.
+
+### `+cam` can be the first thing you do
+
+`+cam` with no file answered "no file yet". True, and unhelpful: naming a file
+is a machine chore, asked at the only moment when nobody wants it — the one
+where you are looking at the corner. So `+cam` creates the set, the banner
+says "unsaved set", and `Save` **opens the name field** instead of refusing.
+
+**Saving under a name**: there was no way to do it at all. `Save` overwrote
+the loaded file, so a set could never become yours. **Double-click on the file
+name** — the same gesture as renaming a camera on the ribbon, applied to the
+thing whose name it changes.
+
+**The `+cam` / `-cam` buttons are back.** The right-click menu remains: it
+knows *where* you were aiming. But it costs a click for the common case, and
+Théo is right that a click counts in a gesture done forty times. So: buttons
+for "here and now", menu for "at this precise spot".
+
+## 🏷️ The number on the segment, the name in the status line
+
+**The segment carries its number, and nothing else; the name goes in the
+status line.** Today the label has three states — the name if it fits,
+otherwise the number if it fits, otherwise nothing, except the one under the
+cursor written above the ribbon — and nothing on screen says which one you are
+in. *"It is not clear that sometimes a number is shown, sometimes the name"*,
+and that is right: a label whose nature changes with the space available does
+not read, it is guessed. The number stays because it is what makes a set
+**countable**; the name now has a place that never runs out of room.
+
+**A segment too thin even for a digit stays empty**, and it costs nothing: it
+keeps its tint and its relay stroke, so it can be seen and clicked, and
+hovering names it. What goes away is the writing of the name **above** the
+ribbon when the segment was too narrow — the third state, the one that
+encroached on the diamond row.
+
+**The same name on map hover.** Answer to Théo's question: yes, but **not
+written on the trace**. A trace is a curve, a name a rectangle; laying one on
+the other requires either rotating the text or drawing a leader line, two
+things that cost a lot and read badly on a circuit that folds back on itself
+like Spa. The map already knows which camera is under the cursor — it draws
+the hover ring with it — so the name goes into the **status line**, the same
+one as the ribbon. A single place for the same question, whatever surface is
+hovered. A test fails if the map writes anything at all on the trace.
+
+## 🛑 Loading no longer destroys silently — issue #26
+
+Loading a file replaces the whole document and empties the undo stack: no
+going back. And the button that does it is the one you click to read which
+file is open. The ticket puts it better: *"if the user has started creating
+cameras and presses by accident, he loses everything"*.
+
+So: **if there is unsaved work, the first click arms and the second loads**,
+as Reset already does. Armed, the button says so itself
+(`lose changes? <name>`) rather than murmuring it in the status line — that is
+the lesson Reset had already cost. What counts as "unsaved" is the depth of
+the undo stack, that is **the same signal as the `Save *` asterisk**: the two
+cannot contradict each other.
+
+**A hole found along the way, in Reset.** The undo of the question tested
+`next(actions) ~= nil` — but `hint` is an action, and it is set on every frame
+where the pointer is somewhere on the ribbon or on the playback indicator. An
+armed confirmation therefore disarmed itself as soon as the mouse crossed the
+panel — which it does to get back to the button. `actedOn` ignores `hint`, and
+a test fails if the rule comes back.
+
+**What it does not do**: the `<` `>` arrows load nothing, they only move the
+browsing position — nothing to confirm on that side.
+
+## 🔍 #16 — two measured and fixed causes, **and the symptom remains**
+
+⚠️ **Do not mark #16 as resolved.** Théo tested after the two fixes below:
+*"sometimes I get no slip, sometimes I do, it is hard to say what causes it"*.
+So what is written here is what we **know**, not the solution.
+
+### What the camera aims at
+
+Not the car: a blend built on its **last 50 positions** (`core/tracking`).
+That is what makes the pan smooth, and it is the exact port of
+`Camera.calculate_cam_rot_to_tracking_car`. The target is
+`car + 0.1 × (car − mean)`.
+
+Two moments fill this buffer with positions that no longer mean anything, and
+both were real defects.
+
+### 1. After a replay jump — fixed, 1 to 3°
+
+The buffer was never cleared when the replay moved. The next frame, the 50
+positions still speak of a place the car has left. `50 frames` to recover,
+`49 m` of aim error on the first one for a 500 m jump.
+
+**But what counts is the angle, not the distance** — the offset points *along*
+the jump:
+
+| Jump | Angular error |
 |---|---|
-| Droit vers la caméra | **0,00°** |
-| 500 m de côté | 0,99° |
-| Oblique | 0,81° |
-| Petit saut, caméra proche | **2,61°** |
+| Straight toward the camera | **0.00°** |
+| 500 m sideways | 0.99° |
+| Oblique | 0.81° |
+| Small jump, camera close | **2.61°** |
 
-Corrigé par `playback.jumped`, déclenché sur un déplacement de la voiture de
-plus de 2 % du tour en une frame — donc la barre de replay d'AC compte aussi.
+Fixed by `playback.jumped`, triggered on a car movement of more than 2 % of
+the lap in a single frame — so the AC replay bar counts too.
 
-### 2. À la prise de caméra — corrigé, 20 à 89°
+### 2. On camera take — fixed, 20 to 89°
 
-L'historique était amorcé avec 50 copies de **l'origine du monde**, pour
-reproduire ce que fait CamTool 2 au démarrage. Pendant 50 frames, le plan
-arrive du milieu de la carte.
+The history was primed with 50 copies of **the world origin**, to reproduce
+what CamTool 2 does on startup. For 50 frames, the shot arrives from the
+middle of the map.
 
-**La géométrie décide de l'ampleur, et c'est ce qui m'a trompé une fois.** Une
-première mesure donnait 0,44° — caméra à 460 m de la voiture, origine presque
-alignée derrière, la seule disposition qui annule l'effet. Avec la géométrie
-réaliste (caméra de bord de piste à 40 m, circuit à 1,1 km de son origine) :
-**20,5° sur 0,82 s**. Et `tests/test_trace_replay.lua` le disait depuis
-toujours sans que personne le lise : sans le zero fill la visée était
-« out by 1.56 rad » — **89°** — sur une vraie session enregistrée.
+**The geometry decides the magnitude, and that is what fooled me once.** A
+first measurement gave 0.44° — camera 460 m from the car, origin almost
+aligned behind it, the only arrangement that cancels the effect. With
+realistic geometry (trackside camera at 40 m, circuit 1.1 km from its origin):
+**20.5° over 0.82 s**. And `tests/test_trace_replay.lua` had been saying so
+all along without anyone reading it: without the zero fill the aim was "out by
+1.56 rad" — **89°** — on a real recorded session.
 
-`legacyZeroFill` n'est donc plus piloté par le mode du fichier. Le reproduire
-n'achète rien : ce transitoire n'existe qu'à l'instant où la caméra est prise,
-et cet instant n'est dans aucun rendu — on active, *puis* on enregistre. Aucun
-montage déjà fait ne change. L'interrupteur reste : `tests/trace.lua` le
-demande explicitement, et le panneau de sondes peut l'allumer pour comparer.
+`legacyZeroFill` is therefore no longer driven by the file's mode. Reproducing
+it buys nothing: that transient exists only at the instant the camera is
+taken, and that instant is in no render — you activate, *then* you record. No
+edit already made changes. The switch remains: `tests/trace.lua` asks for it
+explicitly, and the probe panel can turn it on to compare.
 
-> Le piège trouvé en corrigeant le 1 : le premier jet appelait `resetHistory`,
-> qui obéit à `legacyZeroFill`. Sur un fichier legacy, corriger le saut le
-> rendait donc **pire** — la visée arrivait de l'origine de la piste. D'où
-> `playback.jumped`, distinct : un saut réamorce **toujours** depuis la vie.
+> The trap found while fixing 1: the first draft called `resetHistory`,
+> which obeys `legacyZeroFill`. On a legacy file, fixing the jump
+> therefore made it **worse** — the aim arrived from the track origin.
+> Hence `playback.jumped`, separate: a jump **always** re-primes from
+> live.
 
-**Golden master regénéré** : 24 lignes, toutes entre la frame 8 et la 48. Rien
-au-delà du démarrage ne bouge, ce qui est la forme attendue.
+**Golden master regenerated**: 24 lines, all between frame 8 and frame
+48. Nothing beyond startup moves, which is the expected shape.
 
-### Ce qu'il reste, et comment le prendre
+### What remains, and how to capture it
 
-Le symptôme persiste et **il est intermittent**. C'est l'information la plus
-utile qu'on ait : les deux mécanismes ci-dessus sont eux aussi
-géométrie-dépendants, donc « parfois oui, parfois non » ne les disculpe pas
-complètement — mais ils sont corrigés, donc quelque chose d'autre reste.
+The symptom persists and **it is intermittent**. That is the most useful piece
+of information we have: the two mechanisms above are themselves
+geometry-dependent, so "sometimes yes, sometimes no" does not fully exonerate
+them — but they are fixed, so something else remains.
 
-Pistes, dans l'ordre de sérieux :
+Leads, in order of seriousness:
 
-1. **`ownShare` et le changement de mode de caméra.** Le SDK est explicite :
-   « once `.ownShare` reaches 1, CSP would switch current camera mode to free
-   camera ». Ce basculement peut très bien porter le lissage propre d'AC — et
-   il **dépendrait de la caméra AC active avant la prise**, ce qui expliquerait
-   exactement l'intermittence. Le panneau de sondes porte déjà une rampe
-   d'`ownShare` étiquetée « candidate fix for issue #16 ».
-2. **L'inertie de la caméra libre d'AC** une fois le mode basculé. La sonde
-   d'**erreur de relecture** est faite pour ça : elle compare ce qu'on demande
-   à la frame *n* et ce qu'AC rapporte à la frame *n+1*. Si AC lisse, l'écart
-   est non nul et décroissant.
-3. **L'amorçage de la visée tenue** (`haveAim`), qui lit
-   `cam.transformOriginal.look` — donc là où la vue pointait **avant** la prise.
+1. **`ownShare` and the camera mode change.** The SDK is explicit: "once
+   `.ownShare` reaches 1, CSP would switch current camera mode to free
+   camera". That switch could very well carry AC's own smoothing — and it
+   **would depend on the AC camera active before the take**, which would
+   explain exactly the intermittence. The probe panel already carries an
+   `ownShare` ramp labelled "candidate fix for issue #16".
+2. **The inertia of AC's free camera** once the mode has switched. The
+   **playback error** probe is made for that: it compares what we request at
+   frame *n* with what AC reports at frame *n+1*. If AC smooths, the
+   difference is non-zero and decreasing.
+3. **The priming of the held aim** (`haveAim`), which reads
+   `cam.transformOriginal.look` — therefore where the view was pointing
+   **before** the take.
 
-**Protocole pour transformer « parfois » en tableau**, à faire en jeu :
+**Protocol for turning "sometimes" into a table**, to be done in game:
 
-| À noter à chaque essai | Pourquoi |
+| To note at each attempt | Why |
 |---|---|
-| La caméra AC active avant d'appuyer sur `Take camera` (F1 cockpit, F3 TV, F7 libre…) | discrimine la piste 1 |
-| Replay en lecture ou en pause | un transitoire lié au temps se voit à l'arrêt |
-| L'erreur de relecture dans le panneau de sondes, pendant la seconde qui suit | discrimine la piste 2 |
-| Où pointait la vue avant la prise | discrimine la piste 3 |
-| Glissement : oui / non | la colonne qu'on cherche à expliquer |
+| The AC camera active before pressing `Take camera` (F1 cockpit, F3 TV, F7 free…) | discriminates lead 1 |
+| Replay playing or paused | a time-related transient shows at standstill |
+| The playback error in the probe panel, during the second that follows | discriminates lead 2 |
+| Where the view was pointing before the take | discriminates lead 3 |
+| Slip: yes / no | the column we are trying to explain |
 
-Cinq à dix lignes de ce tableau valent mieux que n'importe quelle relecture du
-code : deux fois déjà, la mesure a contredit ce que la lecture laissait croire.
+Five to ten rows of that table are worth more than any rereading of the code:
+twice already, the measurement has contradicted what the reading suggested.
 
-## 📦 Sortir une version
+## 📦 Shipping a version
 
-**Un seul zip, les deux apps dedans.** CamTool 3 est en bêta et exige CSP ;
-CamTool 2 n'exige rien et fait tout. Livrer les deux, c'est livrer le repli
-avec le produit — quelqu'un qui bute sur un manque rouvre CamTool 2 dans la
-même session, ses fichiers intacts (CamTool 3 n'écrit jamais chez elle, et
-c'est testé). On scindera quand la 3 tiendra debout seule.
+**A single zip, both apps inside.** CamTool 3 is in beta and requires CSP;
+CamTool 2 requires nothing and does everything. Shipping both means shipping
+the fallback with the product — someone who hits a gap reopens CamTool 2 in
+the same session, their files intact (CamTool 3 never writes into CamTool 2's
+folder, and that is tested). We will split when 3 stands on its own.
 
-La marche à suivre :
+The procedure:
 
 ```
 git tag v3.0.0-beta.1
 git push origin v3.0.0-beta.1
 ```
 
-Le reste est dans `.github/workflows/release.yml` : il rejoue les tests et
-**s'arrête s'ils échouent** — un pipeline qui ne sait pas refuser n'est qu'une
-façon plus rapide de publier une build cassée, et le tag est justement le
-moment où personne ne regarde la sortie des tests. Puis il construit le zip,
-tamponne `VERSION` dans le manifeste depuis le tag, et crée une release **en
-brouillon**. Tu écris les notes et tu publies.
+The rest is in `.github/workflows/release.yml`: it re-runs the tests and
+**stops if they fail** — a pipeline that cannot refuse is only a faster way to
+publish a broken build, and the tag is precisely the moment when nobody
+watches the test output. Then it builds the zip, stamps `VERSION` into the
+manifest from the tag, and creates a release **as a draft**. You write the
+notes and you publish.
 
-**Ce qui part dans le zip est décidé par `.gitattributes`**, pas par une
-seconde liste dans le workflow qui dériverait de la première. Sont exclus :
-`tests/`, `tools/`, `docs/`, `CLAUDE.md`, `.github/`, et la maquette
-`atr-new-ui.png` (2 Mo, soit les quatre cinquièmes du poids). `LICENSE` part —
-obligation GPL v3, pas politesse — et `README.md` aussi, parce que c'est le
-seul mode d'emploi que quelqu'un ait une fois le zip ouvert.
+**What goes into the zip is decided by `.gitattributes`**, not by a second
+list in the workflow that would drift from the first. Excluded are: `tests/`,
+`tools/`, `docs/` (which holds the project notes), `.github/`, and the mockup `atr-new-ui.png` (2
+MB, i.e. four fifths of the weight). `LICENSE` goes in — GPL v3 obligation,
+not politeness — and `README.md` too, because it is the only manual someone
+has once the zip is open.
 
-Le zip s'ouvre directement sur `apps/` et `content/` : **le dépôt a déjà la
-forme du dossier de jeu**, donc `git archive` produit l'arborescence
-d'installation sans aucune mise en forme. Pas de dossier enveloppe — c'est la
-façon classique pour un mod d'avoir l'air installé et de ne rien faire.
+The zip opens directly onto `apps/` and `content/`: **the repository already
+has the shape of the game folder**, so `git archive` produces the install tree
+with no reformatting at all. No wrapper folder — that is the classic way for a
+mod to look installed and do nothing.
 
-**CamTool 2 part tel qu'il est dans le dépôt**, c'est-à-dire la 2.2.2 plus
-l'enregistreur de traces (`classes/trace.py`), qui sert d'oracle au portage.
-Éteint par défaut et impossible à allumer par accident : `settings.json` n'est
-pas suivi par git, donc il ne part jamais dans le zip, et `load_settings`
-remplace tout le dictionnaire par le contenu du fichier — un réglage existant
-n'a pas le drapeau et ne l'aura pas. Éteint, le chemin chaud est celui de la
-2.2.2 : `trace.begin` rend `None` et l'appelant reprend le `ctt` réel.
+**CamTool 2 ships as it is in the repository**, that is, 2.2.2 plus the trace
+recorder (`classes/trace.py`), which serves as the oracle for the port. Off by
+default and impossible to turn on by accident: `settings.json` is not tracked
+by git, so it never goes into the zip, and `load_settings` replaces the whole
+dictionary with the file's contents — an existing setting does not have the
+flag and will not get it. Off, the hot path is 2.2.2's: `trace.begin` returns
+`None` and the caller takes the real `ctt`.
 
-Ce que ça laisse : un appel de méthode par frame qui rend `None`, et un point
-d'entrée `acShutdown` sous `try/except`. **Tranché par Théo**, qui a vérifié en
-jeu que CamTool 2 démarre et fonctionne : on livre tel quel, et les notes de
-release n'en parlent pas. Ne pas rouvrir pour exclure `trace.py` du zip — il
-faudrait alors neutraliser l'import et deux appels dans `CamTool_2.py`, donc
-modifier CamTool 2 pour la seule livraison, ce qui est plus risqué que ce que
-ça évite.
+What that leaves: one method call per frame returning `None`, and one
+`acShutdown` entry point under `try/except`. **Settled by Théo**, who verified
+in game that CamTool 2 starts and works: we ship as is, and the release notes
+do not mention it. Do not reopen this to exclude `trace.py` from the zip —
+that would require neutralising the import and two calls in `CamTool_2.py`,
+therefore modifying CamTool 2 for the sole purpose of the release, which is
+riskier than what it avoids.
 
-**Le panneau de sondes ne part pas dans la livraison.** C'est de la surface
-développeur : il sait piloter le replay et confisquer le volume du jeu. Il ne
-peut pas devenir une app séparée — CSP laisserait deux scripts se parler par
-`ac.connect`, mais tout l'intérêt d'une sonde est de lire les variables locales
-de l'app **au moment où elles sont calculées** ; mettre un mur entre les deux,
-c'est se mettre à déboguer le mur. Le bloc `[WINDOW_...] ID = main` est donc
-retiré du manifeste à l'empaquetage : le Lua reste, plus aucune fenêtre ne
-pointe dessus, et toi tu gardes tout en travaillant depuis le dépôt.
+**The probe panel does not go into the release.** It is developer surface: it
+knows how to drive the replay and confiscate the game's volume. It cannot
+become a separate app — CSP would let two scripts talk to each other via
+`ac.connect`, but the whole point of a probe is to read the app's local
+variables **at the moment they are computed**; putting a wall between the two
+means debugging the wall. The `[WINDOW_...] ID = main` block is therefore
+removed from the manifest at packaging time: the Lua stays, no window points
+at it any more, and you keep everything while working from the repository.
 
-La découpe est dans **`core/manifest.lua`**, pure et testée, appelée par
-`tools/strip_window.lua`. Pas un `sed` dans le YAML : une section d'INI n'a pas
-de marqueur de fin, et ce genre de découpe écrite en expression régulière au
-fond d'un fichier de workflow est la façon dont une release livre
-silencieusement autre chose que prévu. Le piège réel — et il a son test — :
-le paragraphe qui présente le panneau ATR est situé **entre** la dernière ligne
-de la fenêtre des sondes et l'en-tête suivant, donc une coupe naïve l'emporte
-avec elle. Le script **échoue** s'il ne trouve pas la fenêtre : une fenêtre
-renommée livrerait le panneau qu'on voulait retirer, et personne ne va lire un
-manifeste dans un zip.
+The cut is in **`core/manifest.lua`**, pure and tested, called by
+`tools/strip_window.lua`. Not a `sed` in the YAML: an INI section has no end
+marker, and that kind of cut written as a regular expression at the bottom of
+a workflow file is how a release silently ships something other than intended.
+The real trap — and it has its test: the paragraph that presents the ATR panel
+sits **between** the last line of the probe window and the next header, so a
+naive cut takes it along. The script **fails** if it does not find the window:
+a renamed window would ship the panel we wanted removed, and nobody is going
+to read a manifest inside a zip.
 
-Vérifié localement : 96 entrées, 1,0 Mo compressé, `VERSION = 3.0.0-beta.1`,
-une seule fenêtre dans le manifeste livré.
+Verified locally: 96 entries, 1.0 MB compressed, `VERSION = 3.0.0-beta.1`, a
+single window in the shipped manifest.
 
-**Le tag porte un `v`**, contrairement aux anciens (`2.2.0`…`2.2.2`), qui
-restent tels quels. Le `v` rend le déclencheur du workflow net et la ligne de
-version continue après 2.2.2.
+**The tag carries a `v`**, unlike the old ones (`2.2.0`…`2.2.2`), which stay
+as they are. The `v` makes the workflow trigger clean and the version line
+continues after 2.2.2.
 
-### Intégration continue
+### Continuous integration
 
-`.github/workflows/tests.yml` tourne à chaque push et chaque PR : la suite
-LuaJIT, et `vermin` sur le Python. Aucun des deux ne peut dire que l'app marche
-en jeu — rien hors du jeu ne le peut. Ce qu'ils disent, c'est que ce qui se
-vérifie sans lui tient toujours, et ils le disent **sur une autre machine**,
-seul moyen de découvrir qu'un test ne passait que sur celle qui l'a écrit.
+`.github/workflows/tests.yml` runs on every push and every PR: the LuaJIT
+suite, and `vermin` on the Python. Neither can say the app works in game —
+nothing outside the game can. What they say is that what is verifiable without
+it still holds, and they say it **on another machine**, the only way to
+discover that a test was only passing on the one that wrote it.
 
-### L'icône
+### The icon
 
-`apps/lua/CamTool3/icon.png`, 128 px, engendrée par `tools/make_icon.py`
-(Pillow, sur le Python du poste). Un générateur plutôt qu'un PNG dessiné à la
-main : une icône que personne ne peut rouvrir est une icône que personne ne
-peut changer.
+`apps/lua/CamTool3/icon.png`, 128 px, generated by `tools/make_icon.py`
+(Pillow, on the machine's Python). A generator rather than a hand-drawn PNG:
+an icon that nobody can reopen is an icon that nobody can change.
 
-Le dessin n'est pas original, volontairement — même disque rouge, même anneau,
-même caméra que CamTool 2, et un `3`. On trouve CamTool dans une liste de
-trente apps à sa couleur ; l'icône d'un successeur doit être reconnue avant
-d'être lue. La palette est relevée sur `CamTool_2_ON.png`, pas inventée.
+The drawing is not original, deliberately — same red disc, same ring, same
+camera as CamTool 2, and a `3`. You find CamTool in a list of thirty apps by
+its colour; a successor's icon must be recognised before it is read. The
+palette is sampled from `CamTool_2_ON.png`, not invented.
 
-⚠️ **`ICON` se déclare par fenêtre, pas dans `[ABOUT]`.** Le fichier seul ne
-suffit pas : sans `ICON = icon.png` dans chaque bloc `[WINDOW_...]`, la liste
-d'apps affiche l'icône générique. Ça ne figure nulle part dans le SDK — il
-documente l'API Lua, pas l'empaquetage — et ça s'est trouvé en regardant les
-manifestes des apps CSP déjà installées à côté (PureConfig, PurePlanner,
-RSS_Settings) : les trois font pareil, et les trois livrent du **64×64**.
+⚠️ **`ICON` is declared per window, not in `[ABOUT]`.** The file alone is not
+enough: without `ICON = icon.png` in each `[WINDOW_...]` block, the app list
+shows the generic icon. That is nowhere in the SDK — it documents the Lua API,
+not packaging — and it was found by looking at the manifests of the CSP apps
+already installed alongside (PureConfig, PurePlanner, RSS_Settings): all three
+do the same, and all three ship **64×64**.
 
-## ❓ À demander au designer d'ATR
+## ❓ To ask the ATR designer
 
-`docs/ui-interactions.md` **a maintenant sa section « Le ruban »** : les deux
-zones, chaque geste, et la raison de ceux qui ont été discutés. Elle a été
-écrite sur les arbitrages de Théo, pas inventée — et elle le dit en tête de
-section.
+`docs/ui-interactions.md` **now has its "The ribbon" section**: the two zones,
+every gesture, and the reason for those that were discussed. It was written on
+Théo's trade-offs, not invented — and it says so at the head of the section.
 
-Reste à lui faire confirmer, puisque le document est le sien :
+Still to have him confirm, since the document is his:
 
-- que le ruban est bien **le navigateur principal** — il l'avait dit en
-  conversation, c'est maintenant écrit, mais par nous ;
-- que la bande numérotée a été **supprimée**, l'usage ayant tranché comme il
-  l'avait proposé.
+- that the ribbon really is **the main browser** — he had said so in
+  conversation, it is now written, but by us;
+- that the numbered band has been **removed**, usage having settled it as he
+  had proposed.
 
-La **légende du `?` couvre tous les gestes** — c'est ce que le contrat exige
-d'elle (« seul endroit où l'aide est exhaustive »), et deux tests échouent : un
-si un geste existe sans y figurer, un autre si elle promet encore un geste
-retiré.
+The **`?` legend covers every gesture** — that is what the contract demands of
+it ("the only place where help is exhaustive"), and two tests fail: one if a
+gesture exists without appearing in it, another if it still promises a removed
+gesture.
 
-## Idées notées, pas tranchées
+## Ideas noted, not settled
 
-- **Une voiture par caméra.** `ACTIVE CAR` est aujourd'hui une ligne *runtime* :
-  elle montre `sim.focusedCar`, la voiture que le replay suit globalement, et
-  aucun fichier n'en mémorise une — c'est l'état de session hérité de
-  CamTool 2, remis à la voiture 0 à chaque lancement.
+- **One car per camera.** `ACTIVE CAR` is today a *runtime* line: it shows
+  `sim.focusedCar`, the car the replay follows globally, and no file remembers
+  one — it is the session state inherited from CamTool 2, reset to car 0 on
+  every launch.
 
-  La question s'est posée en spécifiant « amener la voiture à l'endroit
-  cliqué » : viser « la voiture de la caméra sélectionnée » supposerait ce
-  champ. Théo a retenu la voiture focalisée, qui revient au même aujourd'hui,
-  **en notant qu'on pourra regarder la voiture par caméra plus tard**. Ce
-  serait une vraie fonctionnalité : un champ de plus dans le fichier, donc une
-  version de schéma, et une ligne de plus dans le panneau.
+  The question came up while specifying "bring the car to the clicked spot":
+  aiming for "the selected camera's car" would presuppose that field. Théo
+  kept the focused car, which comes down to the same thing today, **noting
+  that we could look at the car per camera later**. That would be a real
+  feature: one more field in the file, therefore a schema version, and one
+  more line in the panel.
 
-- **La mise au point pendant le mouse look.** Alt maintenu, la mise au point
-  glisse vers 300 m au rythme de la reprise en main (`InterpolateFrame.py`
-  ~432) : avec une faible profondeur de champ réglée sur la voiture, la
-  voiture devient floue dès qu'on appuie sur Alt. Constaté par Théo en jeu.
-  **Gardé tel quel pour l'instant (fidèle à CamTool 2)**, décision de Théo.
-  Pistes pour plus tard : garder la mise au point du fichier pendant le
-  mouse look (le plus prévisible quand on vise pour épingler ensuite), ou
-  garder l'autofocus sur la voiture quand la caméra en a un. C'est une ligne
-  dans `core/playback` (le bloc « the focus goes long »), plus son test dans
+- **Focus during mouse look.** Alt held, the focus slides toward 300 m at the
+  pace of the re-grip (`InterpolateFrame.py` ~432): with a shallow depth of
+  field set on the car, the car goes blurry as soon as Alt is pressed.
+  Observed by Théo in game. **Kept as is for now (faithful to CamTool 2)**,
+  Théo's decision. Leads for later: keep the file's focus during mouse look
+  (the most predictable when you are aiming in order to pin afterwards), or
+  keep the autofocus on the car when the camera has one. It is one line in
+  `core/playback` (the "the focus goes long" block), plus its test in
   `tests/test_mouselook.lua`.
 
-## Décisions tranchées (ne pas rouvrir seul)
+## Settled decisions (do not reopen alone)
 
-Ces quatre-là ont été listées comme ouvertes, puis fermées par Théo. Gardées
-ici avec leur raison, parce qu'une question fermée sans trace se repose.
+Those four were listed as open, then closed by Théo. Kept here with their
+reason, because a closed question with no trace gets asked again.
 
-- **Le dépôt reste dans le dossier du jeu.** Pas de jonction Windows, pas de
-  déplacement. On laisse comme ça.
+- **The repository stays in the game folder.** No Windows junction, no move.
+  We leave it as it is.
 
-- **`interpolation_mode` reste par fichier.** Le passer par caméra permettrait
-  de mélanger anciennes et nouvelles caméras dans un même set : aucun intérêt
-  pratique, et ça doublerait le nombre d'états à tenir en tête.
+- **`interpolation_mode` stays per file.** Making it per camera would allow
+  mixing old and new cameras in the same set: no practical interest, and it
+  would double the number of states to keep in mind.
 
-- **#23 n'était plus une décision ouverte, juste une entrée périmée.** Le
-  correctif n'est plus derrière une case à cocher depuis que
-  `playback.applyMode` dérive les deux interrupteurs de `interpolation_mode`.
-  Le comportement actuel, qui convient :
+- **#23 was no longer an open decision, just a stale entry.** The fix is no
+  longer behind a checkbox since `playback.applyMode` derives both switches
+  from `interpolation_mode`. The current behaviour, which suits:
 
-  | Fichier | Mode | #23 |
+  | File | Mode | #23 |
   |---|---|---|
-  | CamTool 2 migré | `legacy` (`data.lua:96`) | garde le bug |
-  | Écrit par CamTool 3 | `fixed` (`data.lua:121`) | corrigé |
+  | Migrated CamTool 2 | `legacy` (`data.lua:96`) | keeps the bug |
+  | Written by CamTool 3 | `fixed` (`data.lua:121`) | fixed |
 
-  Et le panneau affiche le mode et permet d'en changer volontairement. Un
-  montage déjà fait ne bouge donc pas, un set neuf n'hérite pas du bug.
+  And the panel shows the mode and allows changing it deliberately. An edit
+  already made therefore does not move, a new set does not inherit the bug.
 
-- **Le bug `SolveCubic` reste tel quel, dans les deux modes.** C'est le point
-  qui demandait une vérification : il n'a jamais été corrigé nulle part.
-  `solveCubic` ne prend pas de mode, le bug est reproduit inconditionnellement,
-  et `fixed` ne le touche pas. Le comportement actuel convient, donc on n'y
-  touche pas.
+- **The `SolveCubic` bug stays as it is, in both modes.** That is the point
+  that required a verification: it has never been fixed anywhere. `solveCubic`
+  takes no mode, the bug is reproduced unconditionally, and `fixed` does not
+  touch it. The current behaviour suits, so we do not touch it.
 
-  ⚠️ **Conséquence à connaître : `fixed` ne veut pas dire « tout corrigé ».**
-  Il couvre exactement deux choses, `legacyLastCamera` (#23) et
-  `legacyZeroFill` (#16). Les deux bizarreries du solveur — **#1** (`SolveCubic`
-  rend `nil` sur racine double, la caméra garde sa valeur de la frame
-  précédente) et **#4** (`SolveQuadratic(0, 0, c)` rend la constante) — sont
-  reproduites dans les deux modes. Le registre de `docs/legacy.md` les décrit ;
-  ce qui suit dit simplement qu'aucune n'est branchée sur le mode.
+  ⚠️ **Consequence to be aware of: `fixed` does not mean "everything fixed".**
+  It covers exactly two things, `legacyLastCamera` (#23) and `legacyZeroFill`
+  (#16). The solver's two oddities — **#1** (`SolveCubic` returns `nil` on a
+  double root, the camera keeps its value from the previous frame) and **#4**
+  (`SolveQuadratic(0, 0, c)` returns the constant) — are reproduced in both
+  modes. The registry in `docs/legacy.md` describes them; what follows simply
+  says that none of them is wired to the mode.

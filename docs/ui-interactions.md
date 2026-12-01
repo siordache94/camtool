@@ -1,363 +1,363 @@
 ---
-description: Règles d'interaction de l'UI CamTool 3 — gestes, keyframes, infobulles
+description: CamTool 3 UI interaction rules — gestures, keyframes, tooltips
 paths:
   - "apps/lua/CamTool3/ui/**"
 ---
 <!--
-  Écrit par le designer UX d'ATR, adopté tel quel. Les seules modifications :
-  le chemin du frontmatter (le dossier réel n'a pas de tiret bas) et cette
+  Written by ATR's UX designer, adopted as is. The only changes:
+  the frontmatter path (the real folder has no underscore) and this
   note.
 
-  C'est un CONTRAT, pas un compte rendu : il dit ce que l'UI doit faire, pas
-  ce qu'elle fait. L'état d'avancement est dans docs/etat.md.
+  This is a CONTRACT, not a report: it says what the UI must do, not
+  what it does. Progress is tracked in docs/etat.md.
 -->
 
-# Interactions UI — CamTool 3
+# UI interactions — CamTool 3
 
-Règles à appliquer à **tout** champ de paramètre. Elles priment sur l'habitude de câbler chaque champ à la main.
+Rules to apply to **every** parameter field. They take precedence over the habit of wiring each field by hand.
 
-## Un seul composant paramètre
+## A single parameter component
 
-Tous les champs `< valeur >` (les 21 des colonnes Camera / Transform / Tracking, plus tout nouveau) passent par **un composant unique**. On n'écrit jamais un champ à la main. Ajouter un paramètre = un appel de plus, jamais une nouvelle gestion d'événements.
+All the `< value >` fields (the 21 in the Camera / Transform / Tracking columns, plus any new ones) go through **a single component**. We never write a field by hand. Adding a parameter = one more call, never new event handling.
 
-Anatomie d'une ligne :
+Anatomy of a line:
 
 ```
 ◆ LABEL
-< valeur unité >
+< value unit >
 ```
 
-- Losange à gauche du label : état de keyframe, cliquable.
-- Flèches : pas unitaire.
-- Zone centrale : glisser et double-clic.
-- L'unité est toujours affichée (m, deg, %).
+- Diamond to the left of the label: keyframe state, clickable.
+- Arrows: single step.
+- Central area: drag and double-click.
+- The unit is always displayed (m, deg, %).
 
-## Gestes — contrat, ne pas dévier
+## Gestures — contract, do not deviate
 
-| Geste | Effet |
+| Gesture | Effect |
 |---|---|
-| Clic sur le losange | crée / supprime le keyframe du paramètre à la position courante |
-| Clic sur une flèche | un pas |
-| Glisser horizontalement sur la valeur | variation continue |
-| Double-clic sur la valeur | saisie clavier |
-| Clic droit pendant un glissé | annule, restaure la valeur d'avant |
-| Clic ailleurs pendant une saisie | abandonne ce qui était tapé |
-| Ctrl maintenu | pas ÷ 4 |
-| Shift maintenu | pas × 4 |
+| Click on the diamond | creates / deletes the parameter's keyframe at the current position |
+| Click on an arrow | one step |
+| Horizontal drag on the value | continuous change |
+| Double-click on the value | keyboard entry |
+| Right-click during a drag | undo, restores the previous value |
+| Click elsewhere during an entry | discards what was typed |
+| Ctrl held | step ÷ 4 |
+| Shift held | step × 4 |
 
-> ⚠️ **Écart assumé avec le contrat d'origine, tranché par Théo en jeu.** Le
-> contrat demandait Échap pour annuler un glissé ou une saisie. Dans Assetto
-> Corsa, **Échap quitte le replay** : l'app peut retenir la touche pendant
-> qu'un champ est ouvert (`ui.captureKeyboard`), et ça marche, mais ça
-> entraîne la main à chercher Échap dans une application où la même touche,
-> un instant plus tard sans champ ouvert, met fin à la session **avec toutes
-> les caméras non sauvegardées**. Un geste d'annulation ne vaut pas ça. Échap
-> est donc laissé au jeu, et l'annulation passe par le clic droit (glissé) ou
-> le clic ailleurs (saisie).
+> ⚠️ **Deliberate deviation from the original contract, settled by Théo in game.** The
+> contract asked for Escape to cancel a drag or an entry. In Assetto
+> Corsa, **Escape quits the replay**: the app can hold the key while
+> a field is open (`ui.captureKeyboard`), and it works, but it
+> trains the hand to look for Escape in an application where the same key,
+> a moment later with no field open, ends the session **with all
+> cameras unsaved**. An undo gesture is not worth that. Escape
+> is therefore left to the game, and cancellation goes through right-click (drag) or
+> clicking elsewhere (entry).
 
-**La molette ne modifie jamais une valeur.** Elle est réservée au défilement de la fenêtre. Un scroll ne permet pas de distinguer l'intention, et comme les champs défilent sous le curseur pendant le geste, un seul coup de molette pourrait modifier plusieurs paramètres sans que rien ne le signale. Aucune exception, même derrière un modificateur.
+**The scroll wheel never changes a value.** It is reserved for scrolling the window. A scroll does not let you distinguish intent, and since the fields scroll under the cursor during the gesture, a single notch of the wheel could change several parameters with nothing signalling it. No exception, not even behind a modifier.
 
-## Détails du glissé
+## Drag details
 
-- **Horizontal uniquement.** Un glissé vertical serait ambigu avec le défilement.
-- **Zone morte** d'environ 4 px avant que le glissé ne prenne effet : un clic qui ripe ne doit rien changer.
-- **Curseur** en flèche horizontale au survol d'une valeur modifiable (ImGui : `ImGuiMouseCursor_ResizeEW`). C'est ce qui rend le glissé découvrable, bien mieux qu'une ligne d'aide.
-- Sensibilité proportionnelle à la plage du paramètre ; Ctrl et Shift s'appliquent comme aux flèches.
-- Un champ désactivé (grisé) n'est ni glissable ni saisissable, et son curseur ne change pas.
+- **Horizontal only.** A vertical drag would be ambiguous with scrolling.
+- **Dead zone** of about 4 px before the drag takes effect: a click that slips must change nothing.
+- **Cursor** as a horizontal arrow on hovering an editable value (ImGui: `ImGuiMouseCursor_ResizeEW`). This is what makes the drag discoverable, far better than a help line.
+- Sensitivity proportional to the parameter's range; Ctrl and Shift apply as with the arrows.
+- A disabled (greyed) field is neither draggable nor typable, and its cursor does not change.
 
 ## Undo
 
-- **Un glissé = une seule entrée d'undo**, validée à la fin du geste, avec la valeur d'avant le début (ImGui : `IsItemDeactivatedAfterEdit`). Jamais une entrée par frame : cela noierait la pile.
-- Idem pour une saisie clavier : une entrée à la validation.
-- Toute modification passe par le point d'entrée unique existant. Ne jamais écrire directement dans les données de caméra depuis le code d'UI.
+- **One drag = a single undo entry**, committed at the end of the gesture, with the value from before it started (ImGui: `IsItemDeactivatedAfterEdit`). Never one entry per frame: that would flood the stack.
+- Same for a keyboard entry: one entry on commit.
+- Every change goes through the existing single entry point. Never write directly into the camera data from UI code.
 
-## Losanges
+## Diamonds
 
-- **Plein** : keyframé ici. **Creux** : keyframé ailleurs dans cette caméra. **Vide** : jamais keyframé.
-- Un paramètre animé doit rester repérable sans fixer le losange : teinter légèrement le champ.
+- **Filled**: keyframed here. **Hollow**: keyframed elsewhere in this camera. **Empty**: never keyframed.
+- An animated parameter must remain noticeable without staring at the diamond: tint the field slightly.
 
-## Aide et infobulles
+## Help and tooltips
 
-Le bloc d'explications en bas de fenêtre est supprimé. Il est remplacé par :
+The explanation block at the bottom of the window is removed. It is replaced by:
 
-1. ~~**Une infobulle par élément.**~~ **Une phrase par élément**, qui dit d'abord **ce que fait le paramètre**, puis les gestes utiles. Priorité aux noms cryptiques : `STRENGTH LO.`, `STRENGTH RO.`, `OFF TRACKING`, `STR PITCH`, `STR HEADING`, `MIX`, `AF`.
-2. ~~**Un délai avant affichage.**~~ Sans objet.
-3. **Une ligne de statut contextuelle**, une seule, en bas de la fenêtre : décrit ce qui est sous le curseur. Toujours visible, donc découvrable — contrairement à une infobulle, qu'il faut savoir aller chercher. **C'est le seul canal** : elle porte le nom de l'élément, sa phrase et ses gestes.
-4. **Un bouton `?`** affichant la légende complète (losanges, code couleur du bandeau, raccourcis). Seul endroit où l'aide est exhaustive.
+1. ~~**One tooltip per element.**~~ **One sentence per element**, which first says **what the parameter does**, then the useful gestures. Priority to cryptic names: `STRENGTH LO.`, `STRENGTH RO.`, `OFF TRACKING`, `STR PITCH`, `STR HEADING`, `MIX`, `AF`.
+2. ~~**A delay before display.**~~ Not applicable.
+3. **A contextual status line**, a single one, at the bottom of the window: describes what is under the cursor. Always visible, hence discoverable — unlike a tooltip, which you have to know to go looking for. **It is the only channel**: it carries the element's name, its sentence and its gestures.
+4. **A `?` button** showing the full legend (diamonds, banner colour code, shortcuts). The only place where help is exhaustive.
 
-> ⚠️ **Écart assumé avec le contrat d'origine, tranché par Théo en jeu.** Le
-> contrat demandait une infobulle par élément, avec un délai. **Il n'y en a
-> plus aucune.** Une bulle s'affiche *par-dessus* le panneau qu'elle explique,
-> et ce qu'elle recouvre est la ligne sous le curseur et ses voisines —
-> c'est-à-dire précisément ce qu'on regarde pendant qu'on glisse une valeur.
-> Une aide qui cache le travail n'est pas une aide.
+> ⚠️ **Deliberate deviation from the original contract, settled by Théo in game.** The
+> contract asked for one tooltip per element, with a delay. **There are none
+> any more.** A bubble displays *over* the panel it explains,
+> and what it covers is the line under the cursor and its neighbours —
+> that is, precisely what you are looking at while you drag a value.
+> Help that hides the work is not help.
 >
-> Aucune phrase n'a été perdue : les 32 sont écrites, et elles vont à la ligne
-> de statut, toujours à l'écran, qui ne coûte pas un pixel de hauteur et ne
-> recouvre rien. Le point 3 devient le canal unique au lieu d'être le second.
-> Un test balaie le panneau entier et échoue si quoi que ce soit affiche
-> encore une bulle.
+> No sentence was lost: all 32 are written, and they go to the status
+> line, always on screen, which costs not a pixel of height and covers
+> nothing. Point 3 becomes the single channel instead of being the second one.
+> A test sweeps the whole panel and fails if anything still
+> displays a bubble.
 
-Les noms de fonctions varient selon le binding Lua de CSP : vérifier dans le SDK avant de reprendre les noms C++ cités ici.
+Function names vary with the CSP Lua binding: check in the SDK before reusing the C++ names cited here.
 
-## Le ruban — la surface de navigation principale
+## The ribbon — the main navigation surface
 
 <!--
-  Section ajoutée après coup : le contrat d'origine a été écrit avant que le
-  ruban et la carte existent. Les gestes ci-dessous ont été demandés par Théo,
-  qui a tranché explicitement contre la version précédente ; les raisons sont
-  les siennes et sont écrites ici pour qu'on ne les redécouvre pas.
+  Section added afterwards: the original contract was written before the
+  ribbon and the map existed. The gestures below were requested by Théo,
+  who decided explicitly against the previous version; the reasons are
+  his and are written here so they are not rediscovered.
 -->
 
-Le ruban est **le** navigateur : c'est lui qu'on regarde pour savoir où on en
-est dans le tour. La carte dit la même chose dans l'espace ; elle ne commande
-pas le replay.
+The ribbon is **the** navigator: it is what you look at to know where you
+are in the lap. The map says the same in space; it does not drive
+the replay.
 
-**Deux zones horizontales, et le fond les distingue.** C'est le fond qui fait
-le travail : il rend la coupure évidente sans un mot d'explication, ce qu'une
-coupure expliquée n'obtient jamais.
+**Two horizontal zones, and the background distinguishes them.** It is the background that does
+the work: it makes the split obvious without a word of explanation, which an
+explained split never achieves.
 
-| Zone | Contenu | Ce qu'on y fait |
+| Zone | Content | What you do there |
 |---|---|---|
-| **La règle**, en haut, une quinzaine de pixels | Graduations de distance sur le tour, noms des portions quand le circuit en donne (`sections.ini`) | On déplace la tête de lecture |
-| **Les segments**, en dessous | Une teinte par caméra, les losanges de la caméra éditée | On choisit une caméra |
+| **The ruler**, at the top, about fifteen pixels | Distance graduations over the lap, names of the sections when the track provides them (`sections.ini`) | You move the playhead |
+| **The segments**, below | One tint per camera, the diamonds of the edited camera | You pick a camera |
 
-> La règle fait 16 px et non la dizaine demandée : une ligne de texte en fait
-> 13, et une règle sur laquelle on ne peut pas écrire une distance est une
-> rangée de marques qui ne mesurent rien.
+> The ruler is 16 px and not the ten-odd asked for: a line of text is
+> 13, and a ruler on which you cannot write a distance is a
+> row of marks that measure nothing.
 
-**Un nom l'emporte sur un chiffre.** Les deux ne tiennent pas sur la même
-ligne. Là où le circuit a nommé la portion, la distance abandonne son
-étiquette et garde sa marque — on lit le chiffre sur les marques voisines.
+**A name wins over a number.** Both do not fit on the same
+line. Where the track has named the section, the distance drops its
+label and keeps its mark — you read the number on the neighbouring marks.
 
-### La tête de lecture
+### The playhead
 
-Un trait vertical traversant les deux zones, avec une poignée triangulaire
-dans la règle. Elle suit la lecture du replay toute seule.
+A vertical line crossing both zones, with a triangular handle
+in the ruler. It follows the replay playback on its own.
 
-| Geste | Effet |
+| Gesture | Effect |
 |---|---|
-| Clic ou glissé **n'importe où sur la règle** | Déplace la tête de lecture |
-| Glisser la poignée | Pareil — c'est le même geste, la poignée dit seulement où est la tête |
+| Click or drag **anywhere on the ruler** | Moves the playhead |
+| Drag the handle | Same — it is the same gesture, the handle only says where the playhead is |
 
-**N'importe où, et c'est toute la règle.** Viser cinq pixels de triangle avant
-que quoi que ce soit ne bouge est une épreuve d'adresse, pas un geste. Tous
-les logiciels de montage laissent tirer la règle entière.
+**Anywhere, and that is the whole ruler.** Aiming at a five-pixel triangle before
+anything moves is a dexterity test, not a gesture. All
+editing software lets you pull the whole ruler.
 
-Pendant le glissé, le replay suit **grossièrement** : un saut par tranche de
-100 ms, une seule sonde, aucune convergence. La recherche ordinaire sonde à
-chaque frame jusqu'à tomber juste — soit soixante repositionnements par
-seconde pendant un glissé, et pour rien, puisque le pointeur a bougé entre
-temps. Un atterrissage faux reste en place jusqu'au tick suivant ; d'ici là la
-boucle de frame a noté où on avait atterri, donc la correction est mieux
-informée qu'une seconde sonde ne l'aurait été. **L'atterrissage exact a lieu
-une fois, au relâchement** — c'est aussi le moment où être à quelques mètres
-près commence à compter.
+During the drag, the replay follows **roughly**: one jump per 100 ms
+slice, a single probe, no convergence. Ordinary seeking probes on
+every frame until it lands exactly — that is sixty repositionings per
+second during a drag, and for nothing, since the pointer moved in between.
+A wrong landing stays in place until the next tick; by then the
+frame loop has noted where we landed, so the correction is better
+informed than a second probe would have been. **The exact landing takes place
+once, on release** — which is also the moment when being within a few metres
+starts to matter.
 
-**Le son est coupé pour tout le geste**, pas pour chaque saut : CamTool 2
-avait des artefacts sur les changements de position, et les rejouer une fois
-par saut serait pire que ce qu'on évite.
+**Sound is cut for the whole gesture**, not for each jump: CamTool 2
+had artefacts on position changes, and replaying them once
+per jump would be worse than what we avoid.
 
-### Les segments
+### The segments
 
-| Geste | Effet |
+| Gesture | Effect |
 |---|---|
-| Clic | Sélectionne la caméra. **Ne déplace pas la tête de lecture** |
-| Double-clic | Renomme la caméra |
-| Glisser la poignée rouge | Déplace le début de la caméra sélectionnée |
-| Clic droit | Menu : amener la voiture ici, ajouter une caméra ici, supprimer celle-ci |
+| Click | Selects the camera. **Does not move the playhead** |
+| Double-click | Renames the camera |
+| Drag the red handle | Moves the start of the selected camera |
+| Right-click | Menu: bring the car here, add a camera here, delete this one |
 
-**Sélectionner ne déplace pas le replay, et aucun modificateur ne le fait.**
-Un état antérieur faisait l'inverse — clic = sélectionner *et* amener la
-voiture, Maj+clic pour s'en abstenir — et les deux moitiés étaient fausses.
-Déplacer le replay à chaque sélection gêne la création de caméras : choisir
-une caméra à éditer n'est pas demander à aller la regarder, et l'instant qu'on
-regardait ne revient pas. Et un modificateur qui désactive un comportement
-n'est connu que de son auteur : rien à l'écran ne peut dire que Maj existait.
+**Selecting does not move the replay, and no modifier does.**
+A previous state did the opposite — click = select *and* bring the
+car, Shift+click to abstain — and both halves were wrong.
+Moving the replay on every selection gets in the way of creating cameras: choosing
+a camera to edit is not asking to go and watch it, and the instant you were
+watching does not come back. And a modifier that disables a behaviour
+is known only to its author: nothing on screen can say that Shift existed.
 
-**Le double-clic garde partout le même sens : éditer le texte de l'élément.**
-Sur un champ de valeur on tape la valeur, sur un segment on tape le nom.
-C'est la convention universelle, du gestionnaire de fichiers aux calques de
-Photoshop. « Amener la tête de lecture au début d'une caméra » est couvert
-deux fois par ailleurs — Haut/Bas au clavier, et le menu du clic droit, qui a
-l'avantage d'être libellé en toutes lettres.
+**Double-click keeps the same meaning everywhere: edit the element's text.**
+On a value field you type the value, on a segment you type the name.
+It is the universal convention, from the file manager to
+Photoshop layers. "Bring the playhead to the start of a camera" is covered
+twice elsewhere — Up/Down on the keyboard, and the right-click menu, which has
+the advantage of being labelled in full words.
 
-**Ce qui est écrit sur un segment : son numéro, et rien d'autre.** Le nom va
-dans la ligne de statut, au survol.
+**What is written on a segment: its number, and nothing else.** The name goes
+in the status line, on hover.
 
-Ce n'est pas ce qui était fait, et l'ancienne règle est la raison du
-changement : le nom s'il tenait, sinon le numéro s'il tenait, sinon rien — sauf
-celui sous le curseur, écrit au-dessus du ruban. Trois états pour la même
-étiquette, et rien à l'écran pour dire dans lequel on est. *« Ce n'est pas
-clair de parfois afficher un numéro, parfois le nom »* — Théo, et il a raison :
-un libellé qui change de nature selon la place disponible ne se lit pas, il se
-devine.
+This is not what was done, and the old rule is the reason for the
+change: the name if it fitted, otherwise the number if it fitted, otherwise nothing — except
+the one under the cursor, written above the ribbon. Three states for the same
+label, and nothing on screen to say which one you are in. *"It is not
+clear that sometimes a number is shown, sometimes the name"* — Théo, and he is right:
+a label that changes nature according to the available room is not read, it is
+guessed.
 
-Le numéro seul est le bon choix pour la surface, parce que c'est lui qui rend
-un set **dénombrable** : il est court, il tient presque toujours, et il est le
-même d'un segment à l'autre. Le nom est plus long, plus utile, et a un endroit
-fait pour lui qui ne manque jamais de place — la ligne de statut, seul canal
-d'aide depuis que les infobulles sont parties.
+The number alone is the right choice for the surface, because it is what makes
+a set **countable**: it is short, it fits almost always, and it is the
+same from one segment to the next. The name is longer, more useful, and has a place
+made for it that never runs out of room — the status line, the only help
+channel since the tooltips left.
 
-**Un segment trop fin même pour un chiffre reste vide, et c'est sans
-conséquence** : il est toujours parfaitement visible — sa teinte et son trait
-de relais sont dessinés quelle que soit sa largeur — et le survoler le nomme.
-Ce qui disparaît, c'est l'écriture au-dessus du ruban, qui était le troisième
-état et occupait la ligne des losanges.
+**A segment too thin even for a digit stays empty, and that is of no
+consequence**: it is always perfectly visible — its tint and its relay
+stroke are drawn whatever its width — and hovering it names it.
+What disappears is the writing above the ribbon, which was the third
+state and occupied the diamond row.
 
-**Les losanges ne se déplacent pas au ruban.** Un losange fait quatre pixels
-sur une surface qu'on clique aussi pour sélectionner : un clic manqué de peu
-déplacerait un keyframe, et un keyframe déplacé par mégarde ne se remarque
-qu'au montage. Le champ `KEYFRAME` les déplace, là où le geste ne peut se
-confondre avec rien.
+**Diamonds do not move on the ribbon.** A diamond is four pixels
+on a surface you also click to select: a near miss would move
+a keyframe, and a keyframe moved by accident is only noticed
+at editing time. The `KEYFRAME` field moves them, where the gesture cannot
+be confused with anything.
 
-### La liste `time` : le ruban le long du replay
+### The `time` list: the ribbon along the replay
 
-La liste `time` pose ses caméras sur **le replay** et non sur le tour. Le
-ruban couvre alors tout le replay, sa règle se lit en secondes, et les
-positions du panneau aussi ; les gestes ne changent pas. Aller quelque part
-place le replay directement — pas de recherche, la position est une frame.
-La carte ne montre pas de caméras : un instant du replay n'est pas un lieu.
+The `time` list places its cameras on **the replay** and not on the lap. The
+ribbon then covers the whole replay, its ruler reads in seconds, and so do the
+positions of the panel; the gestures do not change. Going
+somewhere places the replay directly — no seeking, the position is a frame.
+The map shows no cameras: an instant of the replay is not a place.
 
-### Les caméras de stand : le bouton `pit`
+### Pit cameras: the `pit` button
 
-Les caméras `PIT ONLY` ne jouent que voiture aux stands : ce sont une
-seconde liste sur le même tour. Le ruban et la carte en montrent **une à la
-fois** — le bouton `pit` passe de l'une à l'autre, et tous les gestes restent
-les mêmes. Une caméra ajoutée dans la vue des stands est une caméra de stand.
+`PIT ONLY` cameras only play when the car is in the pits: they are
+a second list on the same lap. The ribbon and the map show **one at a
+time** — the `pit` button switches from one to the other, and all the gestures remain
+the same. A camera added in the pit view is a pit camera.
 
-**La vue suit la sélection.** Choisir une caméra de stand, ou cocher
-`PIT ONLY` sur celle qu'on édite, emmène le ruban avec elle : la caméra
-éditée est toujours visible. Sans ça, cocher `PIT ONLY` faisait disparaître
-la caméra du ruban, et une caméra de stand ne se sélectionnait que pendant
-qu'elle jouait. Tranché par Théo entre ce bouton et une seconde ligne fixe
-sous le ruban.
+**The view follows the selection.** Choosing a pit camera, or ticking
+`PIT ONLY` on the one you are editing, takes the ribbon with it: the edited
+camera is always visible. Without that, ticking `PIT ONLY` made the camera disappear
+from the ribbon, and a pit camera could only be selected while
+it was playing. Settled by Théo between this button and a second fixed row
+under the ribbon.
 
-### Clavier
+### Keyboard
 
-**Les touches de CamTool 2 sont là, sans touche par défaut** (tranché par
-Théo) : prendre la caméra — déjà tenue, charger le fichier suivant, comme
-F10 —, la relâcher, et charger les fichiers 1 à 5 de la piste (Y à P). On
-les affecte dans `keys`. Charger par une touche demande un second appui s'il
-y a du travail non sauvé, comme le bouton.
+**CamTool 2's keys are there, with no default key** (settled by
+Théo): take the camera — already held, load the next file, like
+F10 —, release it, and load files 1 to 5 of the track (Y to P). You
+assign them in `keys`. Loading by a key asks for a second press if there is
+unsaved work, like the button.
 
-**Les touches de caméra d'AC relâchent la caméra** — F1, F2, F3, F5, F6, F7,
-la liste de CamTool 2, lues directement comme CamTool 2 les lisait.
-Surveiller le mode de caméra d'AC a été essayé et ne marche pas : caméra
-tenue, F1 ne change pas le mode rapporté, et la prise elle-même le change.
+**AC's camera keys release the camera** — F1, F2, F3, F5, F6, F7,
+the CamTool 2 list, read directly as CamTool 2 read them.
+Watching AC's camera mode was tried and does not work: camera
+held, F1 does not change the reported mode, and the takeover itself changes it.
 
 
-Les flèches déplacent la tête de lecture, comme les touches de saut d'un point
-de montage à l'autre dans Premiere ou Resolve : Gauche/Droite d'un keyframe à
-l'autre, Haut/Bas d'une caméra à l'autre. Elles **s'arrêtent aux extrémités** :
-boucler ferait repartir un tour en arrière sous une touche maintenue.
+The arrows move the playhead, like the jump keys from one edit point
+to the next in Premiere or Resolve: Left/Right from one keyframe to
+the next, Up/Down from one camera to the next. They **stop at the ends**:
+looping would restart a lap backwards under a held key.
 
-### La carte
+### The map
 
-La carte suit la règle du ruban : **un clic sélectionne, rien de plus**. Elle
-doit dire la même chose que le ruban ou aucune des deux ne peut être crue.
+The map follows the ribbon's rule: **a click selects, nothing more**. It
+must say the same thing as the ribbon or neither of the two can be trusted.
 
-**Elle ne porte aucun nom écrit sur le tracé**, et c'est un choix de forme, pas
-un oubli : un tracé est une courbe, un nom est un rectangle, et poser l'un sur
-l'autre demande de faire tourner le texte ou de tirer un trait de rappel — deux
-choses qui coûtent cher et se lisent mal sur un circuit qui se replie sur
-lui-même comme Spa. La carte dit **où**, le ruban dit **qui**.
+**It carries no name written on the trace**, and that is a choice of form, not
+an oversight: a trace is a curve, a name is a rectangle, and putting one on
+the other requires either rotating the text or pulling a leader line — two
+things that are expensive and read badly on a track that folds back on
+itself like Spa. The map says **where**, the ribbon says **who**.
 
-Le nom de la caméra sous le curseur va donc là où va celui du ruban : **la
-ligne de statut**. Un seul endroit pour la même question, quelle que soit la
-surface qu'on survole.
+The name of the camera under the cursor therefore goes where the ribbon's goes:
+**the status line**. A single place for the same question, whichever
+surface you hover.
 
-### Ce que rien de tout ça n'est
+### What none of this is
 
-Déplacer la tête de lecture **n'est pas une modification de données** : aucune
-entrée d'annulation, jamais. Un glissé qui traverse la moitié du tour laisse
-la pile d'annulation exactement où elle était.
+Moving the playhead **is not a data change**: no undo
+entry, ever. A drag that crosses half the lap leaves
+the undo stack exactly where it was.
 
-## Les voitures : `ACTIVE CAR` et `EXTRA CAR`
+## Cars: `ACTIVE CAR` and `EXTRA CAR`
 
-Deux lignes sans valeur à taper ni à glisser : une voiture n'est pas un
-nombre qu'on règle. Seules les **flèches** marchent, et elles vont à la
-voiture précédente ou suivante **sur la piste**, pas au numéro suivant —
-comme dans CamTool 2, parce qu'on remonte un peloton, pas une liste.
+Two rows with no value to type or drag: a car is not a
+number you set. Only the **arrows** work, and they go to the
+previous or next car **on the track**, not to the next number —
+as in CamTool 2, because you are working back up a pack, not a list.
 
-- `ACTIVE CAR` est la voiture que le replay suit : ses flèches **déplacent le
-  replay** sur une autre voiture.
-- `EXTRA CAR` est celle vers laquelle `MIX` fait pivoter la visée. Elle part
-  de **aucune** (`--`), et y revient quand les flèches repassent sur la
-  voiture active : c'est le seul chemin vers « pas d'extra car », et c'est là
-  que la marche tombe d'elle-même. Tranché par Théo : partir de la voiture 0,
-  comme CamTool 2, faisait que `MIX` ne produisait rien sans dire pourquoi.
-- Ni l'une ni l'autre n'est enregistrée dans le fichier, ni n'entre dans la
-  pile d'annulation : c'est de l'état de session, comme dans CamTool 2.
+- `ACTIVE CAR` is the car the replay follows: its arrows **move the
+  replay** onto another car.
+- `EXTRA CAR` is the one `MIX` pivots the aim towards. It starts
+  from **none** (`--`), and returns there when the arrows pass back over the
+  active car: that is the only path to "no extra car", and that is where
+  the step falls away by itself. Settled by Théo: starting from car 0,
+  as CamTool 2 did, meant that `MIX` produced nothing without saying why.
+- Neither is saved in the file, nor enters the
+  undo stack: it is session state, as in CamTool 2.
 
-## Enregistrer un chemin : un bouton qui dit ce qu'il fera
+## Saving a path: a button that says what it will do
 
-Les trois chemins — celui d'une caméra, le tour de piste, la voie des stands —
-s'enregistrent chacun avec **un seul bouton** dont le libellé annonce la
-suite : `Record`, puis `Stop` pendant l'enregistrement, puis `Remove` une fois
-qu'il existe. C'est le bouton tri-état de CamTool 2. `Record path` est à côté
-du titre `SPLINE` (il concerne la caméra choisie) ; les chemins de piste et
-de stand, qui concernent le fichier, sont dans `keys` avec les autres
-réglages. Un enregistrement entier est **une** entrée d'annulation : on
-annule une prise, pas quarante points.
+The three paths — a camera's, the track lap, the pit lane —
+are each saved with **a single button** whose label announces the next
+step: `Record`, then `Stop` during recording, then `Remove` once
+it exists. It is CamTool 2's tri-state button. `Record path` sits next
+to the `SPLINE` title (it concerns the chosen camera); the track and
+pit paths, which concern the file, are in `keys` with the other
+settings. A whole recording is **one** undo entry: you
+undo a take, not forty points.
 
-## Mouse look : Alt
+## Mouse look: Alt
 
-Le geste de CamTool 2 pour **reprendre la caméra à la main** : Alt maintenu,
-elle est à la souris ; Alt relâché, le fichier la reprend.
+CamTool 2's gesture for **taking the camera back by hand**: Alt held,
+it is on the mouse; Alt released, the file takes it back.
 
-- **Clic gauche + mouvement** tourne la caméra. Pas au mouvement brut : à
-  l'écart entre le pointeur et la moyenne de ses positions de la dernière
-  seconde. Un geste bref continue donc de tourner un instant, et relâcher le
-  bouton laisse la caméra finir sur son élan. C'est ce qui rend un
-  panoramique à la main utilisable à l'image — la raison d'être du geste.
-- **Shift / Ctrl**, seulement Alt tenu, zooment et dézooment, avec une montée
-  et une descente douces. Hors d'Alt ils gardent leur sens de ×4 / ÷4 sur les
-  valeurs : les deux usages ne se chevauchent jamais.
-- **Caméra tenue** : la lecture cède la main en une seconde et la reprend en
-  deux ; la position reste figée, seule la visée et l'optique changent.
-  **Caméra libre d'AC** : c'est elle qui est orientée, pour viser un plan
-  avant d'épingler ses valeurs.
-- **Un clic sur une fenêtre reste à la fenêtre**, Alt tenu ou non. Tranché
-  par Théo : dans CamTool 2, Alt + clic sur un champ faisait aussi tourner la
-  caméra.
-- Les trois touches se réaffectent comme les autres raccourcis ; ce sont les
-  seules à avoir une touche par défaut, celles de CamTool 2.
+- **Left click + movement** turns the camera. Not on the raw movement: on
+  the gap between the pointer and the average of its positions over the last
+  second. A brief gesture therefore keeps turning for a moment, and releasing the
+  button lets the camera finish on its momentum. That is what makes a
+  hand-held pan usable on screen — the reason the gesture exists.
+- **Shift / Ctrl**, only with Alt held, zoom in and out, with a smooth
+  ramp up and down. Outside Alt they keep their ×4 / ÷4 meaning on
+  values: the two uses never overlap.
+- **Camera held**: playback yields control in one second and takes it back in
+  two; the position stays frozen, only the aim and the optics change.
+  **AC free camera**: it is the one being oriented, to aim a shot
+  before pinning its values.
+- **A click on a window stays with the window**, Alt held or not. Settled
+  by Théo: in CamTool 2, Alt + click on a field also turned the
+  camera.
+- The three keys are reassignable like the other shortcuts; they are the
+  only ones with a default key, CamTool 2's.
 
-## Ce qui détruit du travail demande deux fois
+## What destroys work asks twice
 
-Deux gestes effacent ce qui n'est pas sauvé : **Reset**, qui vide la liste de
-caméras, et **charger un fichier**, qui remplace tout le document et vide la
-pile d'annulation. Les deux demandent confirmation, de la même façon.
+Two gestures erase what is not saved: **Reset**, which empties the list of
+cameras, and **loading a file**, which replaces the whole document and empties the
+undo stack. Both ask for confirmation, in the same way.
 
-| | Premier clic | Second clic |
+| | First click | Second click |
 |---|---|---|
-| Reset | le bouton devient `Reset?` | il vide la liste — et `Undo` la ramène |
-| Nom de fichier | le bouton devient `lose changes? <nom>` | il charge, et la pile part avec |
+| Reset | the button becomes `Reset?` | it empties the list — and `Undo` brings it back |
+| File name | the button becomes `lose changes? <nom>` | it loads, and the stack goes with it |
 
-**L'état armé se lit sur le bouton, pas seulement dans la ligne de statut.**
-Avertir uniquement en bas de la fenêtre met l'avertissement loin de ce qu'on
-vient de cliquer, et le premier clic se lit alors comme « il ne s'est rien
-passé ». Reset l'a appris le premier.
+**The armed state is read on the button, not only in the status line.**
+Warning only at the bottom of the window puts the warning far from what you
+just clicked, and the first click then reads as "nothing
+happened". Reset learned this first.
 
-**Charger ne demande que s'il y a quelque chose à perdre** — le même signal que
-l'étoile de `Save *`, donc l'avertissement apparaît exactement quand l'étoile
-est là et les deux ne peuvent pas se contredire. Poser la question à chaque
-fois est la façon de la transformer en réflexe et de la faire cesser d'être lue.
+**Loading only asks if there is something to lose** — the same signal as
+the `Save *` star, so the warning appears exactly when the star
+is there and the two cannot contradict each other. Asking the question every
+time is the way to turn it into a reflex and make it stop being read.
 
-**N'importe quelle autre action annule la question.** Pas n'importe quel
-mouvement : survoler le ruban n'est pas une décision, et c'est le chemin que
-la souris prend pour revenir au bouton.
+**Any other action cancels the question.** Not any
+movement: hovering the ribbon is not a decision, and it is the path
+the mouse takes to come back to the button.
 
-## Ce qui n'a pas sa place dans l'UI
+## What has no place in the UI
 
-- **Aucune note de chantier.** « Pas encore implémenté », listes de ce qui manque par rapport à CamTool 2 : cela va dans les issues GitHub ou le README, jamais dans la fenêtre.
-- Pas de message d'erreur technique destiné au développeur : log côté technique, message court côté utilisateur.
+- **No work item notes.** "Not yet implemented", lists of what is missing compared with CamTool 2: that goes in GitHub issues or the README, never in the window.
+- No technical error message aimed at the developer: log on the technical side, short message on the user side.
 
-## Conventions visuelles acquises
+## Settled visual conventions
 
-- Colonnes Camera (violet) / Transform (vert) / Tracking (orange) : couleur en accent d'en-tête et teinte légère du champ, pas en aplat saturé.
-- Bandeau des caméras : rouge = caméra en cours d'édition, pâle = caméra active à l'écran.
-- Paramètre inactif : grisé, valeur remplacée par `--`.
-- Les trois colonnes sont alignées ligne à ligne (table ImGui), largeurs égales.
-- Carte : toutes les caméras visibles, l'active mise en évidence.
+- Camera (purple) / Transform (green) / Tracking (orange) columns: colour as a header accent and a light field tint, not as a saturated flat fill.
+- Camera strip: red = camera currently being edited, pale = camera active on screen.
+- Inactive parameter: greyed, value replaced by `--`.
+- The three columns are aligned line by line (ImGui table), equal widths.
+- Map: all cameras visible, the active one highlighted.
