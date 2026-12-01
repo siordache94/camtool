@@ -41,6 +41,7 @@ local cutfadeCore = require('core/cutfade')
 local recorderCore = require('core/recorder')
 local replaytimeCore = require('core/replaytime')
 local dataModule = require('core/data')
+local chaserApp = require('chaser/appside')
 
 local sim = ac.getSim()
 local uiState = ac.getUI()
@@ -1567,6 +1568,8 @@ local function drawLiveCamera()
 end
 
 local function drawGrab()
+  ui.separator()
+  chaserApp.draw(doc)
   ui.separator()
   ui.header('1-2. Camera grab and read-back')
   if cameraActive() then

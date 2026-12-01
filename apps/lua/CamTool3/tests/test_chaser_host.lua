@@ -278,3 +278,31 @@ test('chaser hand-off: a camera that hands over to an AC camera asks for it and 
   eq(world.camera.position, nil, 'the script does not move a camera it handed away')
   eq(h.link.struct.handedTo, 12)
 end)
+
+test('chaser app side: the panel block publishes and switches the script on', function()
+  local world, _, _, restore, doc = boot({ active = false })
+  local appside = require('chaser/appside')
+  appside.opened, appside.link = false, nil
+
+  local pressed = { ['Publish to chaser camera'] = true, ['Chaser camera drives'] = true }
+  local texts = {}
+  local previousUi = _G.ui
+  _G.ui = {
+    header = function() end,
+    text = function(t) texts[#texts + 1] = t end,
+    button = function(label) return pressed[label] end,
+    checkbox = function(label) return pressed[label] end,
+  }
+  -- The block opens the hand-off with the globals, as it does in game.
+  local previousIo, previousJson = _G.io, _G.JSON
+  _G.io = setmetatable({ save = world.deps.io.save, load = world.deps.io.load },
+    { __index = previousIo })
+  _G.JSON = world.deps.JSON
+  appside.draw(doc)
+  _G.ui, _G.io, _G.JSON = previousUi, previousIo, previousJson
+  restore()
+
+  eq(appside.link.struct.active, true)
+  eq(appside.link.struct.version, 2, 'boot published once, the button once more')
+  eq(texts[#texts]:find('published v2', 1, true) ~= nil, true)
+end)
