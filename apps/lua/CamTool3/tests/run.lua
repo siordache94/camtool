@@ -56,5 +56,6 @@ require('tests/test_map_ui')
 require('tests/test_band')
 require('tests/test_edit')
 require('tests/test_serialise')
+require('tests/test_chaser_host')
 
 os.exit(runner.run() and 0 or 1)
