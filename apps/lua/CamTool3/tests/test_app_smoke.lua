@@ -714,6 +714,21 @@ test('the sound goes once for the gesture, not once for each jump', function()
   handle.restoreIo()
 end)
 
+test('muting the game never writes the mute to the player\'s own volume', function()
+  -- ac.setAudioVolume saves by default. A mute written to disk is silence in
+  -- the next session, and the app mutes on every seek.
+  local path = {}
+  for i = 1, 10 do path[i] = 0.3 + i * 0.01 end
+  local handle = dragRuler(path, 0.016)
+  local saved = 0
+  for _, write in ipairs(handle.audioWrites) do
+    if write[3] ~= false then saved = saved + 1 end
+  end
+  eq(#handle.audioWrites > 0, true, 'the drag did write the volume')
+  eq(saved, 0, saved .. ' writes would have saved the temporary value')
+  handle.restoreIo()
+end)
+
 test('letting go lands exactly, and gives the sound back', function()
   local handle, opts = dragRuler({ 0.3, 0.35, 0.4 }, 0.016)
 

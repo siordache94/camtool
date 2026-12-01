@@ -62,6 +62,10 @@ local function log(message)
   ac.log('[CamTool3] ' .. message)
 end
 
+-- TEMPORARY: says a reload really happened, so a missing log line means the
+-- game is still running the old script rather than saying nothing happened.
+log('diag build loaded')
+
 ---Coerce a possibly-missing number for display. A nil reaching string.format
 ---raises, and an error inside the window function kills the whole panel every
 ---frame, so the app would show nothing at all.
@@ -197,12 +201,16 @@ local handedTo = nil
 local playbackDofDistance = nil
 local playbackDofFactor = nil
 
+---The shake clock in seconds, kept by updateReplayPos (below) from the replay
+---position in FRAMES rather than from the whole frame only: a clock that steps
+---once per replay frame shakes once per replay frame, on top of a camera that
+---is otherwise moving smoothly.
+local shakeSeconds = 0
+
 ---Replay position in seconds. Deterministic on purpose: re-rendering the same
 ---footage must shake identically, which a wall clock would not give.
 local function shakeClock()
-  local ms = sim.replayFrameMs
-  if type(ms) ~= 'number' or ms <= 0 then return 0 end
-  return (sim.replayCurrentFrame or 0) * ms / 1000
+  return shakeSeconds
 end
 
 -- CamTool 2 only offers the current track's files; do the same, with an escape
@@ -462,7 +470,10 @@ end
 local function audioStop()
   audioProbeOn = false
   if audioOriginal ~= nil then
-    ac.setAudioVolume(ac.AudioChannel.Main, audioOriginal)
+    -- save = false: this is a temporary mute. The default is true, which
+    -- writes the muted value into the player's own volume setting, so a mute
+    -- left mid-drag comes back as silence in the next session.
+    ac.setAudioVolume(ac.AudioChannel.Main, audioOriginal, -1, false)
     log(string.format('audio: restored main volume to %.3f', audioOriginal))
     audioOriginal = nil
   end
@@ -544,20 +555,43 @@ local function seekRecord(position)
   seek.record(seekIndex, position, sim.replayCurrentFrame)
 end
 
----Put the replay at a frame, and keep the app's own cursor with it.
+---Put the replay at a fractional frame, and keep the app's own cursor with it.
+---
+---The second argument of ac.setReplayPosition is MILLISECONDS into the frame,
+---not 0..1: measured in ReplayScrubber, 15 ms lands halfway through a 30 ms
+---frame and 30 ms wraps to the next one. lib.lua still documents 0..1 and is
+---stale. Passing the fraction unscaled, as this file did in four places,
+---lands every seek within the first millisecond of the frame -- which is why
+---the camera can only ever sit on whole replay frames.
 ---
 ---The diagnostic panel can drive the replay itself, advancing replayCursor a
 ---frame at a time. Leaving it behind would have it drag the replay straight
 ---back to where it was on the next frame.
-local function seekGoTo(frame)
+local function setReplayFrame(frame)
   if frame < 0 then frame = 0 end
   local last = math.max((sim.replayFrames or 1) - 1, 0)
   if frame > last then frame = last end
 
   local whole = math.floor(frame)
   replayCursor = frame
-  ac.setReplayPosition(whole, frame - whole)
+  ac.setReplayPosition(whole, (frame - whole) * (sim.replayFrameMs or 0))
   return frame
+end
+
+local function seekGoTo(frame)
+  return setReplayFrame(frame)
+end
+
+---One frame of the probe's own replay drive, if it is on.
+---
+---Its own function because perFrame sits at LuaJIT's sixty-upvalue limit and
+---this block would add four more.
+local function replayDrive(rt)
+  if not (replayDriveOn and seekJob == nil
+      and sim.isReplayActive and (sim.replayFrames or 0) > 1) then return end
+  local framesPerSecond = 1000 / math.max(sim.replayFrameMs, 0.001)
+  replayCursor = replayCursor + rt * framesPerSecond * replayRate
+  setReplayFrame(replayCursor)
 end
 
 ---Where the car was last frame, so a teleport can be told from a drive.
@@ -596,13 +630,14 @@ local function seekMuffle(on)
   if on then
     if muffledVolume == nil then
       muffledVolume = ac.getAudioVolume(ac.AudioChannel.Main, -1, 1)
-      ac.setAudioVolume(ac.AudioChannel.Main, 0)
+      -- save = false, or the mute is written to disk as the player's volume.
+      ac.setAudioVolume(ac.AudioChannel.Main, 0, -1, false)
     end
   elseif muffledVolume ~= nil and not scrubbing then
     -- A search that finishes in the middle of a drag does NOT give the sound
     -- back: the drag is still moving the replay, and the artefact would play
     -- once per jump instead of once per gesture.
-    ac.setAudioVolume(ac.AudioChannel.Main, muffledVolume)
+    ac.setAudioVolume(ac.AudioChannel.Main, muffledVolume, -1, false)
     muffledVolume = nil
   end
 end
@@ -904,16 +939,71 @@ end
 -- panel shows it too.
 --------------------------------------------------------------------------------
 
-local replayClock = { state = replaytimeCore.new(), pos = nil }
+local replayClock = { state = replaytimeCore.new(), pos = nil, running = false }
+
+---Is the replay actually advancing?
+---
+---ac.getGameDeltaT reads zero in a replay -- the sim is not running -- so
+---asking it whether the replay is paused answers "yes" forever. That is what
+---the time list was doing, and why its clock never left whole frames. Watch
+---the frame instead: it IS the clock.
+local replayRun = { frame = nil, stillFor = 0 }
+
+local function replayRunning(rt)
+  if not sim.isReplayActive then return false end
+  -- sim.dt is the replay's own step: zero when it is paused, scaled by slow
+  -- motion. When CSP fills it, it is the most direct answer there is.
+  if (sim.dt or 0) > 0 then return true end
+  local frame = sim.replayCurrentFrame
+  if frame ~= replayRun.frame then
+    replayRun.frame, replayRun.stillFor = frame, 0
+    return true
+  end
+  replayRun.stillFor = replayRun.stillFor + rt
+  -- Half speed still changes a frame every two frame times; allow three.
+  return replayRun.stillFor < 3 * (sim.replayFrameMs or 33) / 1000
+end
+
+---How much replay time this frame, in seconds.
+---
+---sim.dt, not uiState.dt: the UI's delta is wall time and is documented as not
+---affected by pausing or the replay speed modifier. Feeding it to a replay
+---clock saturates the fraction at 1 (the clock pins itself to the NEXT frame
+---and snaps back when the frame arrives -- a 33 Hz sawtooth), and it makes the
+---recorder sample at the wrong rate in slow motion. Driving the replay is the
+---one case where the app's own camera cursor decides, so the wall delta scaled
+---by the speed asked for is right there.
+local function replayDelta(rt)
+  if replayDriveOn then
+    return (type(rt) == 'number' and rt or 0) * replayRate
+  end
+  local d = sim.dt
+  return (type(d) == 'number' and d > 0) and d or 0
+end
 
 local function updateReplayPos(rt)
   if not sim.isReplayActive then
     replayClock.pos = nil
+    replayClock.running = false
     return
   end
-  local replayDt = playing.paused and 0 or rt * (sim.replayPlaybackRate or 1)
+  -- Driving the replay: the cursor IS the position, exactly, with no
+  -- derivation and no dependence on what CSP reports about playback.
+  if replayDriveOn then
+    replayClock.pos = replayCursor
+    replayClock.running = true
+    local ms = sim.replayFrameMs
+    if type(ms) == 'number' and ms > 0 then shakeSeconds = replayCursor * ms / 1000 end
+    return
+  end
+  local running = replayRunning(rt)
+  replayClock.running = running
   replayClock.pos = replaytimeCore.update(replayClock.state,
-    sim.replayCurrentFrame, sim.replayFrameMs, replayDt)
+    sim.replayCurrentFrame, sim.replayFrameMs, running and replayDelta(rt) or 0)
+  local ms = sim.replayFrameMs
+  if type(ms) == 'number' and ms > 0 then
+    shakeSeconds = (replayClock.pos or 0) * ms / 1000
+  end
 end
 
 --------------------------------------------------------------------------------
@@ -1009,7 +1099,7 @@ function axis.fromBand(actions)
   local n = axis.frames()
   local function go(fraction)
     local frame = math.max(0, math.min(n - 1, fraction * n))
-    ac.setReplayPosition(math.floor(frame), frame - math.floor(frame))
+    setReplayFrame(frame)
   end
   if actions.seekTo ~= nil then go(actions.seekTo); actions.seekTo = nil end
   if actions.scrubTo ~= nil then go(actions.scrubTo); actions.scrubTo = nil end
@@ -1104,10 +1194,9 @@ end
 ---One frame: a sample per second of replay time, none while paused.
 function recording.frame(rt)
   if recording.kind == nil then return end
-  local replayDt = 0
-  if sim.isReplayActive and not playing.paused then
-    replayDt = rt * (sim.replayPlaybackRate or 1)
-  end
+  -- The replay's own clock decides, not ac.getGameDeltaT and not the UI's
+  -- wall delta: see replayDelta.
+  local replayDt = replayClock.running and replayDelta(rt) or 0
   local sample = recording.sample()
   if sample == nil then return end
   if recorderCore.feed(recording.state, recording.spline, sample, replayDt) then
@@ -1323,18 +1412,12 @@ local function perFrame(dt)
   -- camera.
   if seekJob ~= nil then seekStep(carAt) end
 
-  if replayDriveOn and seekJob == nil
-      and sim.isReplayActive and sim.replayFrames > 1 then
-    local framesPerSecond = 1000 / math.max(sim.replayFrameMs, 0.001)
-    replayCursor = replayCursor + rt * framesPerSecond * replayRate
-    if replayCursor < 0 then replayCursor = 0 end
-    if replayCursor > sim.replayFrames - 1 then replayCursor = sim.replayFrames - 1 end
-    local frame = math.floor(replayCursor)
-    ac.setReplayPosition(frame, replayCursor - frame)
-  end
+  replayDrive(rt)
 
   if audioProbeOn then
-    ac.setAudioVolume(ac.AudioChannel.Main, audioValue)
+    -- save = false: this runs every frame, and the default would rewrite the
+    -- player's saved main volume sixty times a second.
+    ac.setAudioVolume(ac.AudioChannel.Main, audioValue, -1, false)
   end
 
   mouseLookFrame(rt)
@@ -1367,14 +1450,20 @@ local function perFrame(dt)
   end
   cam.ownShare = ownShare
 
-  -- Compare what AC reports now against what we asked for last frame.
+  -- Compare what AC reports now against what we asked for last frame. The live
+  -- camera, not transformOriginal: that one is the pose AC had before the grab
+  -- and freezes for as long as the grab is held, so the error could never fall.
   if requestedPos ~= nil then
-    local actual = cam.transformOriginal.position
-    local dx = actual.x - requestedPos.x
-    local dy = actual.y - requestedPos.y
-    local dz = actual.z - requestedPos.z
-    readbackError = math.sqrt(dx * dx + dy * dy + dz * dz)
-    if readbackError > readbackErrorMax then readbackErrorMax = readbackError end
+    local actual = ac.getCameraPosition ~= nil and ac.getCameraPosition() or nil
+    if actual == nil then
+      readbackError = 0
+    else
+      local dx = actual.x - requestedPos.x
+      local dy = actual.y - requestedPos.y
+      local dz = actual.z - requestedPos.z
+      readbackError = math.sqrt(dx * dx + dy * dy + dz * dz)
+      if readbackError > readbackErrorMax then readbackErrorMax = readbackError end
+    end
   end
 
   local transform = cam.transform
@@ -1461,12 +1550,86 @@ end
 -- kept as well, since which of the two CSP calls is not something that can be
 -- settled by reading the SDK -- the shipped apps disagree. The frame guard
 -- above makes running both harmless.
+-- TEMPORARY: the numbers behind "the camera moves in steps", four lines a
+-- second in the log, so a take can be read back without a panel on screen.
+-- Separate from perFrame because that function is at LuaJIT's sixty-upvalue
+-- limit. Remove with the readout in drawContext once the cause is known.
+local diagClock, diagFrameId = 0, -1
+local diagBase = nil
+
+local function diagFrame()
+  if sim.frame == diagFrameId then return end
+  diagFrameId = sim.frame
+  local rt = uiState.dt
+  diagClock = diagClock + (type(rt) == 'number' and rt or 0)
+  if diagClock < 0.25 then return end
+  local frameNow = sim.replayCurrentFrame
+  local fps = 0
+  if diagBase ~= nil and diagClock > 0 then fps = (frameNow - diagBase) / diagClock end
+  diagBase, diagClock = frameNow, 0
+  local p = requestedPos
+  log(string.format(
+    'diag clock %.3f frame %s fps %.2f fms %s rate %s gdt %s dt %s paused %s list %s cam %s carSpline %s pos %s err %.4f',
+    num(replayClock.pos), tostring(sim.replayCurrentFrame), fps,
+    tostring(sim.replayFrameMs), tostring(sim.replayPlaybackRate),
+    tostring(ac.getGameDeltaT ~= nil and ac.getGameDeltaT() or nil),
+    tostring(sim.dt), tostring(playing.paused), tostring(pb.options.listName),
+    tostring(pbOut.activeCam), tostring(focusedTrackPosition()),
+    p ~= nil and string.format('%.3f %.3f %.3f', p.x, p.y, p.z) or 'nil',
+    num(readbackError)))
+end
+
+-- TEMPORARY: one full-rate take, 600 render frames of a held camera in a
+-- playing replay, once per load. The 4 Hz line above cannot tell a 33 Hz
+-- staircase from a smooth ramp, which is the whole question: it prints the
+-- camera position asked for and the one AC reports, beside the car's track
+-- position, so the steps can be attributed to a signal rather than guessed at.
+-- Remove with the rest of the diag before this goes upstream.
+local diagTakeLeft, diagTakeDone = 0, false
+
+local function diagTake()
+  if diagTakeDone then return end
+  if pbOut.active == nil or not sim.isReplayActive or not replayClock.running then
+    return
+  end
+  if diagTakeLeft == 0 then
+    diagTakeLeft = 600
+    log('diag take begin')
+  end
+  diagTakeLeft = diagTakeLeft - 1
+
+  local car = nil
+  local index = sim.focusedCar
+  if index ~= nil and index >= 0 then car = ac.getCar(index) end
+  local cp = ac.getCameraPosition ~= nil and ac.getCameraPosition() or nil
+  local req = requestedPos
+  log(string.format(
+    'diag take %d frame %s dt %.6f uiDt %.6f uiFps %.1f spline %.9f carx %.4f carz %.4f clock %.6f req %s got %s',
+    diagTakeLeft, tostring(sim.replayCurrentFrame), num(sim.dt),
+    num(uiState.dt), num(uiState.framerate),
+    num(car ~= nil and car.splinePosition),
+    num(car ~= nil and car.position ~= nil and car.position.x),
+    num(car ~= nil and car.position ~= nil and car.position.z),
+    num(replayClock.pos),
+    req ~= nil and string.format('%.4f %.4f %.4f', req.x, req.y, req.z) or 'nil',
+    cp ~= nil and string.format('%.4f %.4f %.4f', cp.x, cp.y, cp.z) or 'nil'))
+
+  if diagTakeLeft <= 0 then
+    diagTakeDone = true
+    log('diag take end')
+  end
+end
+
 function script.update(dt)
   perFrame(dt)
+  diagFrame()
+  diagTake()
 end
 
 function script.simUpdate(dt)
   perFrame(dt)
+  diagFrame()
+  diagTake()
 end
 
 --------------------------------------------------------------------------------
@@ -1487,6 +1650,20 @@ local function drawContext()
   ui.text(string.format('frame %d   playbackRate %.2f (read-only)',
     num(sim.replayCurrentFrame), num(sim.replayPlaybackRate)))
 
+  -- Does the sub-frame replay clock actually run? When it does not, the
+  -- playhead is a whole frame and the camera moves in steps at the replay's
+  -- own frame rate -- see core/replaytime. One glance here says which of the
+  -- two it is: the clock with a fraction, or an integer.
+  -- The tests' fake ui has no font enum, so ask before using it.
+  local big = type(ui.Font) == 'table' and ui.Font.Title or nil
+  if big ~= nil then ui.pushFont(big) end
+  ui.textColored(COLOR_OK, string.format('CLOCK %.3f', num(replayClock.pos)))
+  if big ~= nil then ui.popFont() end
+  ui.text(string.format('frameMs %.2f   rate %.2f   paused %s',
+    num(sim.replayFrameMs), num(sim.replayPlaybackRate), tostring(playing.paused)))
+  ui.text(string.format('list %s   cam %s   carSpline %.6f',
+    tostring(pb.options.listName), tostring(pbOut.activeCam),
+    num(focusedTrackPosition())))
 end
 
 ---Can Assetto Corsa tell us what this part of the track is called?
@@ -2028,7 +2205,7 @@ handleShortcuts = function()
     if axis.isTime() then
       -- On the time list the target is a replay frame already: no search.
       local frame = math.max(0, math.min(axis.frames() - 1, target))
-      ac.setReplayPosition(math.floor(frame), frame - math.floor(frame))
+      setReplayFrame(frame)
     else
       local why = seekBegin(target)
       if why ~= nil then atrStatus = why end

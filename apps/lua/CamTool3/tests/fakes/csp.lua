@@ -206,7 +206,9 @@ function fakes.install(opts)
       end
     end,
     getAudioVolume = function() return 1 end,
-    setAudioVolume = function(ch, v) handle.audioWrites[#handle.audioWrites + 1] = { ch, v } end,
+    setAudioVolume = function(ch, v, car, save)
+      handle.audioWrites[#handle.audioWrites + 1] = { ch, v, save }
+    end,
     setAudioVolumeMultiplier = function(v) handle.audioMultiplier = v end,
 
     -- What CSP keeps between sessions, fresh for every install. opts.stored
